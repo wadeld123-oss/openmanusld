@@ -97,6 +97,18 @@ it("My Cloud's page says so when this computer's bots can't be read, in a line t
   }
 });
 
+it("a self-hosted place not paired yet asks its pairing code here, never My Cloud's sign-in page", async () => {
+  const pair = vi.fn(async () => ({ ok: true }));
+  const openMyCloud = vi.fn(async () => {});
+  window.ogb = { placesTogether: { ...page, pair }, cloudSendPage: { openMyCloud } } as never;
+  said = state({ other: { home: "cloud", state: "signin", bots: [], name: "Mac mini" } });
+  await render(createElement(OtherPlaceLine, { key: "line" }));
+  expect(q("[data-other-place-line]")!.textContent).toBe("Open My Cloud once to sign in.");
+  await act(async () => q("button[data-other-place-line]")!.click());
+  expect(pair).toHaveBeenCalledTimes(1);
+  expect(openMyCloud).not.toHaveBeenCalled();
+});
+
 it("in the avatars-only sidebar the line is its icon alone, its words its tooltip and label, and it still opens My Cloud", async () => {
   const openMyCloud = vi.fn(async () => {});
   window.ogb = { placesTogether: page, cloudSendPage: { openMyCloud } } as never;

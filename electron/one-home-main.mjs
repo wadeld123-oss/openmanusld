@@ -114,7 +114,7 @@ async function answer(response) {
  *   tempRoot(): string,
  *   lend?(projects: string[]): Promise<unknown>,
  *   phone?: { paired(): boolean, start(): Promise<void> },
- *   openHome?(): void,
+ *   openHome?(): void | Promise<unknown>,
  *   openLocal?(): void,
  *   restart?(): void,
  *   version?: string,
@@ -360,7 +360,19 @@ export function installOneHome({ localRequest: anyServer, clean = null, account,
     return botMoveState();
   }));
   sendDeps.ipcMain.handle("cloud-send:bot-move-retry", localPage("cloud-send:bot-move-retry", () => { void botMove.retry(); return botMove.view(); }));
-  sendDeps.ipcMain.handle("cloud-send:open-my-cloud", localPage("cloud-send:open-my-cloud", () => { openHome?.(); }));
+  sendDeps.ipcMain.handle("cloud-send:open-my-cloud", localPage("cloud-send:open-my-cloud", async () => {
+    // My Cloud is the only place this page's "open" can target; a self-hosted place has no cloud page to open, so opening
+    // one asks that place's pairing instead (main's `openHome` picks, by the place's kind) and the answer is said here rather
+    // than swallowed: a pairing the person declined, for example, is reported so the click never looks like a dead end.
+    if (!openHome) return { ok: false };
+    try {
+      const opened = await openHome();
+      return { ok: opened !== false };
+    } catch (error) {
+      log(`open home: ${error?.message ?? error}`);
+      return { ok: false, error: String(error?.message ?? error).slice(0, 300) };
+    }
+  }));
 
   return {
     ...send,

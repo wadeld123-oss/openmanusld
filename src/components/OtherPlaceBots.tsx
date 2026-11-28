@@ -47,7 +47,7 @@ export function OtherPlaceLine({ query = "", icons = false }: { query?: string; 
   const named = icons ? { title: line, "aria-label": line } : {};
   return <div data-other-place={home} data-other-place-state={state} className={cn("flex flex-col", icons ? "pt-2" : "px-2 pb-1 pt-2")}>
     {open
-      ? <button type="button" data-other-place-line="" {...named} onClick={() => { void open().catch(() => {}); }} className={cn(look, "rounded-lg hover:bg-menu-hover hover:text-ink")}>{body}</button>
+      ? <button type="button" data-other-place-line="" {...named} onClick={() => { void open().catch((error) => console.error("other place open:", error)); }} className={cn(look, "rounded-lg hover:bg-menu-hover hover:text-ink")}>{body}</button>
       : <p role="status" data-other-place-line="" {...named} className={look}>{body}</p>}
   </div>;
 }
