@@ -509,7 +509,7 @@ test("main wires it to the one rule for this app's own pages, and the preload of
   assert.match(main, /placesTogether\.navigated\(homeOfUrl\(url\)\)/);
   assert.match(main, /const cloudAwakeNow = async \(\) => \{ const account = cloudAccount; if \(!account\) return false; if \(Date\.now\(\) - \(account\.state\(\)\.verifiedAt \?\? 0\) >= 5_000\) await account\.refresh\(\); return Date\.now\(\) - \(account\.state\(\)\.verifiedAt \?\? 0\) < 5_000; \};/);
   assert.match(main, /awakeNow: async \(\) => \(await cloudAwakeNow\(\)\) && !cloudPower\.asleep\(\)/, "the Bots in two places card reads My Cloud only on a fresh awake");
-  assert.match(main, /powerChecked: cloudAwakeNow, computer:/, "the list asks the Admin just before each read of My Cloud");
+  assert.match(main, /powerChecked: \(\) => \(selfHostedPlace\(\) \? Promise\.resolve\(true\) : cloudAwakeNow\(\)\), computer:/, "the list asks the Admin just before each read of My Cloud; a self-hosted place is always awake");
   assert.match(main, /commands: \{ on: \(\) => sharingController\(\)\.terminalOn\(\), set: on => \(on \? lendingDialogs\.lendTerminal\(true, \(\) => sharingController\(\)\.lendTerminal\(true\)\) : sharingController\(\)\.lendTerminal\(false\)\) \}/,
     "the notice's commands switch reads lending itself and asks the icon menu's own question before turning it on");
   assert.match(main, /linkCommandsFact\.observe\(summary\); try \{ placesTogether\.commandsChanged\(summary\.terminal === true\); \} catch \{\} \}/, "and stays live while the notice is up");
@@ -755,3 +755,38 @@ test("the preload forgets a new bot nobody listened for: when main says so, and 
   assert.deepEqual(late.invoked, []);
 });
 
+
+test("a self-hosted token is written only behind the OS credential store; without one it is never persisted (memory only)", () => {
+  const main = readFileSync(join(HERE, "main.mjs"), "utf8");
+  // The store is built only from safeStorage's encrypt/decrypt; when the OS store is unavailable the guard returns null and
+  // place-chat keeps the token in memory, never writing a plaintext file.
+  assert.match(main, /if \(!safeStorage\.isEncryptionAvailable\(\)\) return null;/);
+  assert.match(main, /if \(!encryption\) \{[\s\S]*?return null;/);
+  assert.match(main, /return selfHostedTokenStore\(\{ file: path\.join\(app\.getPath\("userData"\), "self-hosted-place-token\.json"\), encrypt: encryption\.encrypt, decrypt: encryption\.decrypt \}\);/);
+});
+
+test("a self-hosted pairing names this window distinctly on the other machine's device list", () => {
+  const main = readFileSync(join(HERE, "main.mjs"), "utf8");
+  assert.match(main, /const label = `OpenMausBot Dev\$\{mac\.name \? ` · \$\{mac\.name\}` : ""\}`;/);
+  assert.match(main, /return answer\?\.code \? \{ origin: mac\.origin, code: answer\.code, label \} : null;/);
+});
+
+test("a self-hosted place is on by default with a fresh file: the list merges, no notice asked", async () => {
+  const f = setup({ saved: null, deps: { cloud: () => ({ origin: CLOUD, account: "Mac mini", asleep: false, name: "Mac mini" }) } });
+  assert.equal(f.together.switchOn(), true, "self-hosted defaults on, before any switch or notice");
+  const state = f.together.state("computer");
+  assert.equal(state.on, true);
+  assert.equal(state.notice, undefined, "a self-hosted place never asks the merge notice");
+});
+
+test("a self-hosted place the person turned off stays off across a restart", async () => {
+  const f = setup({ saved: { v: 1, choices: { "Mac mini": false } }, deps: { cloud: () => ({ origin: CLOUD, account: "Mac mini", asleep: false, name: "Mac mini" }) } });
+  assert.equal(f.together.switchOn(), false, "an explicit off is their word, never overridden by the default");
+  assert.equal(f.together.state("computer").on, false);
+});
+
+test("My Cloud with a fresh file still starts off and shows its notice (no regression)", async () => {
+  const f = setup({ saved: null });
+  assert.equal(f.together.switchOn(), false, "My Cloud is unchanged: off until its notice");
+  assert.equal(f.together.state("computer").notice, true);
+});

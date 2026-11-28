@@ -204,7 +204,7 @@ const needsSignIn = (response) => response?.status === 401 || response?.status =
 /**
  * @param {{
  *   pref: { read(): unknown, write(value: unknown): void },
- *   cloud(): { origin: string | null, account: string | null, asleep: boolean },
+ *   cloud(): { origin: string | null, account: string | null, asleep: boolean, name?: string },
  *   powerChecked(): Promise<boolean>,
  *   computer(): string | boolean | null,
  *   commands?: { on(): boolean, set(on: boolean): unknown },
@@ -278,12 +278,14 @@ export function createPlacesTogether({ pref, cloud, powerChecked, computer, loca
     if (value === null) delete map[who]; else map[who] = value;
     write({ ...kept, v: 1, [key]: map });
   };
-  /** On: the person's own choice, else the default once the notice has been shown to this account. */
-  const isOn = () => { const own = chosen(); return own === null ? noted("noticed") : own; };
+  /** On: the person's own choice, else the default. A self-hosted place (cloud().name set) is on by default, because that
+   * machine is joined by hand and the person expects its bots merged from the start; My Cloud still needs the notice once. */
+  const isOn = () => { const own = chosen(); return own !== null ? own : (cloud().name ? true : noted("noticed")); };
   const available = () => Boolean(cloud().origin) && Boolean(computer());
   const active = () => isOn() && available();
-  /** The notice of the default is due on this computer's page: offered, never chosen, and not closed by this account. */
-  const noticeDue = () => available() && !untouchable() && chosen() === null && !noted("done");
+  /** The notice of the default is due on this computer's page: offered, never chosen, and not closed by this account. A
+   * self-hosted place is already on by default, so it never asks. */
+  const noticeDue = () => available() && !untouchable() && chosen() === null && !noted("done") && !cloud().name;
   const tell = () => { try { changed(); } catch {} };
 
   function forget() {
@@ -442,7 +444,8 @@ export function createPlacesTogether({ pref, cloud, powerChecked, computer, loca
     const home = otherHome(asking), known = kept.get(home);
     const state = home === "cloud" && (pending?.home === home || readying > 0) && (cloud().asleep || known?.state !== "ready") ? "waking"
       : home === "cloud" && cloud().asleep ? "asleep" : known?.state ?? "loading";
-    return { home, state, bots: (known?.bots ?? []).map((row) => addressed(row)), ...(known?.sections?.length ? { sections: known.sections } : {}), ...(typeof known?.newBot === "boolean" ? { newBot: known.newBot } : {}) };
+    const name = typeof cloud().name === "string" && cloud().name ? cloud().name : null;
+    return { home, state, bots: (known?.bots ?? []).map((row) => addressed(row)), ...(known?.sections?.length ? { sections: known.sections } : {}), ...(typeof known?.newBot === "boolean" ? { newBot: known.newBot } : {}), ...(name ? { name } : {}) };
   }
 
   return {
