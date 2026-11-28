@@ -39,6 +39,8 @@
     "shots": "node --experimental-strip-types scripts/shots.ts",
     "eval": "node --experimental-strip-types evals/runners/run-evals.ts",
     "dev:desktop": "node scripts/prepare-cloudflared.mjs --current && electron .",
+    "dev:win-desktop": "node scripts/dev-win-desktop.mjs",
+    "dev:win-desktop:package": "node scripts/dev-win-desktop.mjs --package",
     "build": "tsc -b && tsc -p tsconfig.server.json && vite build",
     "typecheck": "tsc -b && tsc -p tsconfig.server.json && tsc -p packages/phone-protocol/tsconfig.json",
     "test": "vitest run && pnpm broker:test && pnpm test:electron && pnpm test:packaged-server",

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
-import { createDesktopPrefs, createDesktopText, DESKTOP_NOTICES, DESKTOP_PORTS, jsonFile, registerDesktopPrefs } from "./desktop-prefs.mjs";
+import { createDesktopPrefs, createDesktopText, DESKTOP_NOTICES, DESKTOP_PORTS, desktopPorts, jsonFile, registerDesktopPrefs } from "./desktop-prefs.mjs";
 import { ONBOARDING_CLOUD_HINT, onboardingHints, WELCOME_VERSION } from "./onboarding-record.mjs";
 
 const require = createRequire(import.meta.url);
@@ -332,7 +332,7 @@ test("the preload gives every page of the window the app language this computer 
 
 test("production wiring: main answers this computer's page, My Cloud's own page and the active saved server's own page, and no other", async () => {
   const main = readFileSync(new URL("./main.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  assert.match(main, /for \(const port of DESKTOP_PORTS\)/, "main tries the ports this module names, in order");
+  assert.match(main, /for \(const port of desktopPorts\(process\.env, \{ dev: isolatedDev \}\)\)/, "main tries the ports this module names, in order, and a developer's build its own dev port");
   assert.deepEqual([...DESKTOP_PORTS], [8799, 18799, 28799]);
   const start = main.indexOf("  desktopPrefs = nativeText.prefs;"), end = main.indexOf("\n", main.indexOf("page:", start));
   assert.ok(start >= 0 && end > start, "main.mjs registers the desktop prefs");
@@ -467,4 +467,11 @@ test("Settings reads and changes the window's frame on any page of the window; o
   assert.deepEqual(await handlers.get("window-frame:set")({}, false), { on: false, restart: false }, "no window yet");
   asking = null;
   assert.throws(() => handlers.get("window-frame:set")({}, true), /only available in this app's window/);
+});
+
+test("desktopPorts tries OMB_DESKTOP_PORT alone when set, its dev port for a developer's build, and the desktop ports otherwise", () => {
+  assert.deepEqual([...desktopPorts({})], [8799, 18799, 28799]);
+  assert.deepEqual([...desktopPorts({ OMB_DESKTOP_PORT: "20100" })], [20100]);
+  assert.deepEqual([...desktopPorts({}, { dev: true })], [28799], "a developer's build keeps clear of the shipping app's ports");
+  assert.deepEqual([...desktopPorts({ OMB_DESKTOP_PORT: "20100" }, { dev: true })], [20100], "an explicit port still wins over the dev default");
 });

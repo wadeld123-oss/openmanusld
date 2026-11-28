@@ -46,7 +46,9 @@ export interface PlacesTogetherState {
    * bots it gave last; "signin" is a My Cloud this window has not signed in to yet, which lists none. */
   other: { home: BotHome; state: "ready" | "loading" | "asleep" | "waking" | "offline" | "signin"; bots: PlaceBotRow[];
     /** That place's departments in its own order, while it said them. */
-    sections?: string[]; newBot?: boolean } | null;
+    sections?: string[]; newBot?: boolean;
+    /** The other place's own name, as the person set it (a self-hosted machine); absent: the place's built-in name. */
+    name?: string } | null;
   /** While the switch is on: where the person put bots in the one list, kept for their account through restarts and the
    * switch going off. A bot with no entry is where its own place keeps it (home) or in its place's department (other). */
   arranged?: ArrangedBot[];

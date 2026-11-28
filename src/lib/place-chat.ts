@@ -28,6 +28,10 @@ const FIRST_TRIES = 3;
 
 const bridge = () => (typeof window === "undefined" || window.ogb?.remoteClient?.active ? undefined : window.ogb?.placesTogether);
 
+/** Whether main can open the other place's bots right here, in this window. False in a browser, on another place's page,
+ * and on an older app that lacks it: such a bot opens there instead. */
+export const openInPlaceAvailable = (): boolean => Boolean(bridge()?.openInPlace);
+
 /** The bots a fresh read of this page's own server keeps: the one My Cloud bot open in place is not its server's to list. */
 export function keptPlaceBots<T extends { id: string }>(bots: readonly T[]): T[] {
   return bots.filter((bot) => isPlaceId(bot.id));

@@ -22,21 +22,28 @@ const record = (value) => value !== null && typeof value === "object" && !Array.
 /**
  * @param {{
  *   cloud(): { origin: string | null, account: string | null, asleep: boolean },
- *   grant(): Promise<{ origin: string, code: string }>,
+ *   grant(): Promise<{ origin: string, code: string, label?: string }>,
  *   wake(): Promise<unknown>,
  *   server(): { postMessage(message: unknown): void } | null | undefined,
  *   fetch: typeof fetch,
+ *   token?: () => ({ read(origin: string): string | null, write(origin: string, token: string): boolean, clear(): void } | null),
  *   log?(line: string): void,
  *   now?(): number,
  *   delay?(ms: number): Promise<void>,
- * }} deps `grant()`: the Admin's one-time code for the person's My Cloud (`pairHome`). `wake()`: starts a sleeping My Cloud
- * through the Admin (`wakeHome`). `server()`: this computer's server process, null while it is not running.
+ * }} deps `grant()`: a one-time pairing code for the other place, asked of the person now (`pairHome` for My Cloud, a
+ * pasted code for a self-hosted machine) — never a stored secret. `token`: when it answers a store (a self-hosted place),
+ * the redeemed session token is kept through it on this computer's isolated data folder and tried again after a restart,
+ * so a one-time code is never replayed; when it answers null (My Cloud) the token stays in memory for the run, as before.
+ * `wake()`: starts a sleeping My Cloud through the Admin (`wakeHome`). `server()`: this computer's server process, null
+ * while not running.
  */
-export function createPlaceChatMain({ cloud, grant, wake, server, fetch: fetchImpl, log = () => {}, now = Date.now, delay = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
+export function createPlaceChatMain({ cloud, grant, wake, server, token = null, fetch: fetchImpl, log = () => {}, now = Date.now, delay = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
   /** The open session: the Cloud and account it belongs to, and its token. */
   let session = null;
   let opening = null;
   let epoch = 0;
+
+  const store = () => (token ? token() : null);
 
   const scope = () => { const { origin, account } = cloud(); return origin ? `${origin}\n${account ?? ""}` : null; };
   const tell = (value) => {
@@ -45,10 +52,18 @@ export function createPlaceChatMain({ cloud, grant, wake, server, fetch: fetchIm
 
   async function pair(origin) {
     const given = await grant();
-    if (!record(given) || given.origin !== origin || typeof given.code !== "string") throw new Error("no grant for this Cloud");
+    if (!record(given) || given.origin !== origin || typeof given.code !== "string") {
+      // A grant that never came (the window went, or the person cancelled the pasted code) ends the click at once: unlike
+      // a refusal from the place, there is nothing to retry and no token to drop.
+      throw Object.assign(new Error("no grant for this Cloud"), { cancelled: true });
+    }
+    // The device label is the grant's own when it gives one (a self-hosted machine names this window distinctly so the
+    // other machine's device list never reads "This computer's window"); My Cloud's grant gives none, so its built-in
+    // label is unchanged.
+    const label = typeof given.label === "string" && given.label ? given.label : PLACE_CHAT_LABEL;
     const response = await fetchImpl(`${origin}/api/auth/pair`, {
       method: "POST", redirect: "error", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(PAIR_MS),
-      headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ code: given.code, label: PLACE_CHAT_LABEL }),
+      headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ code: given.code, label }),
     });
     const body = await response.json().catch(() => null);
     if (!response.ok || typeof body?.token !== "string" || !SESSION_TOKEN.test(body.token)) throw Object.assign(new Error(`pair refused (${response.status})`), { status: response.status });
@@ -59,18 +74,34 @@ export function createPlaceChatMain({ cloud, grant, wake, server, fetch: fetchIm
     const { origin, asleep } = cloud();
     const key = scope();
     if (!origin || !key) return { ok: false };
+    // A self-hosted place keeps its redeemed token and reuses it; the interactive code is asked for only when none is held.
+    const held = store()?.read(origin) ?? null;
+    if (held) {
+      session = { key, origin, token: held };
+      tell({ origin, token: held });
+      return { ok: true };
+    }
     if (asleep) await Promise.resolve().then(wake).catch(() => null);
     const deadline = now() + OPEN_WAIT_MS;
     for (let attempt = 0; ; attempt += 1) {
       try {
-        const token = await pair(origin);
-        if (mine !== epoch || scope() !== key) { void signOut({ origin, token }); return { ok: false }; }
-        session = { key, origin, token };
-        tell({ origin, token });
+        const code = await pair(origin);
+        if (mine !== epoch || scope() !== key) { void signOut({ origin, token: code }); return { ok: false }; }
+        session = { key, origin, token: code };
+        if (store() && !store().write(origin, code)) {
+          // The token was just redeemed and is valid; a write that failed never revokes it, only means the next run asks
+          // for a fresh pairing. This run keeps the in-memory token, so revoking it here would be pure loss.
+          log("place chat: token not saved (write refused); valid for this run, re-pairs after quit");
+        }
+        tell({ origin, token: code });
         return { ok: true };
       } catch (error) {
-        // A Cloud that is starting answers nothing for a while; one that refuses the code says so at once.
+        // A grant that never came (the person cancelled the code) ends the click at once; there is nothing to retry.
+        if (error?.cancelled) { log("place chat: pairing not given"); return { ok: false }; }
+        // A place that is starting answers nothing for a while; one that refuses the code says so at once. A refused
+        // (revoked or expired) token is dropped from the isolated store so the next click asks for a fresh pairing.
         const refused = typeof error?.status === "number" && error.status >= 400 && error.status < 500;
+        if (refused) { try { store()?.clear(); } catch {} }
         if (refused || now() >= deadline || mine !== epoch) { log(`place chat: no session (${error?.message ?? error})`); return { ok: false }; }
         await delay(Math.min(2_000 * (attempt + 1), 5_000));
       }
@@ -91,7 +122,11 @@ export function createPlaceChatMain({ cloud, grant, wake, server, fetch: fetchIm
     ensure({ fresh = false } = {}) {
       const key = scope();
       // `fresh`: My Cloud refused the one held (it was signed out there): a new one replaces it.
-      if (session && (session.key !== key || fresh)) this.close();
+      if (session && (session.key !== key || fresh)) {
+        // A refused token was revoked on the other machine; the isolated copy is gone too, so the next open re-pairs.
+        if (fresh) { try { store()?.clear(); } catch {} }
+        this.close();
+      }
       if (session) { tell({ origin: session.origin, token: session.token }); return Promise.resolve({ ok: true }); }
       if (!opening) {
         const mine = epoch;

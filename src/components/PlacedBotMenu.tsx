@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { ExternalLink, MoreHorizontal, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
-import { closePlaceBot, isPlaceId, noteChosen, placeOwnId } from "@/lib/place-chat";
+import { closePlaceBot, isPlaceId, noteChosen, openInPlaceAvailable, placeOwnId } from "@/lib/place-chat";
 import { openOtherPlaceBot } from "@/lib/places-together";
 import { isPlacedBot, type PlacedBot } from "@/lib/place-rows";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -35,7 +35,7 @@ export function openPlacedMenu(menu: MenuState): void {
 /** The ⋯ button on a My Cloud row of this computer's page. Elsewhere (My Cloud's own page lists this computer's bots)
  * its row keeps no menu, as before. */
 export function PlacedRowActions({ bot, selected, simpleRow }: { bot: Bot; selected: boolean; simpleRow: boolean }) {
-  const placed = isPlacedBot(bot) && bot.placedFrom.place.kind === "my-cloud" && Boolean(window.ogb?.placesTogether?.openInPlace) ? bot : null;
+  const placed = isPlacedBot(bot) && openInPlaceAvailable() ? bot : null;
   useEffect(() => {
     if (!placed) return;
     rows.set(placed.id, placed);

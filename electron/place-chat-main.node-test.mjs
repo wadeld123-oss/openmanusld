@@ -13,7 +13,8 @@ function setup(over = {}) {
   const f = { cloud: { origin: CLOUD, account: "acct-a", asleep: false }, asked: [], told: [], grants: 0, wakes: 0, waited: [], pair: () => answer(200, { token: TOKEN }), ...over };
   f.chat = createPlaceChatMain({
     cloud: () => f.cloud,
-    grant: async () => { f.grants += 1; return { origin: f.cloud.origin, code: `code-${f.grants}` }; },
+    grant: over.grant ?? (async () => { f.grants += 1; return { origin: f.cloud.origin, code: `code-${f.grants}` }; }),
+    token: over.token ?? null,
     wake: async () => { f.wakes += 1; f.cloud = { ...f.cloud, asleep: false }; },
     server: () => ({ postMessage: (message) => f.told.push(message) }),
     fetch: async (url, init) => { f.asked.push([url, init]); if (url.endsWith("/api/auth/pair")) return f.pair(); return answer(200, { ok: true }); },
@@ -37,6 +38,17 @@ test("nothing is opened at My Cloud until a row is clicked; the click opens one 
   assert.deepEqual(await f.chat.ensure(), { ok: true });
   assert.equal(f.grants, 1);
   assert.equal(f.told.length, 2);
+});
+
+test("a grant's own device label reaches the real pairing request, and nothing but PLACE_CHAT_LABEL when it gives none", async () => {
+  const f = setup({ grant: async () => ({ origin: CLOUD, code: "code-1", label: "OpenMausBot Dev · Mac mini" }) });
+  await f.chat.ensure();
+  const [, init] = f.asked[0];
+  assert.deepEqual(JSON.parse(init.body), { code: "code-1", label: "OpenMausBot Dev · Mac mini" });
+  // A grant without a label (My Cloud's pairHome) keeps the built-in label.
+  const g = setup();
+  await g.chat.ensure();
+  assert.equal(JSON.parse(g.asked[0][1].body).label, PLACE_CHAT_LABEL);
 });
 
 test("a sleeping My Cloud is woken through the Admin first, and a Cloud still starting is asked again until it answers", async () => {
@@ -100,6 +112,73 @@ test("no My Cloud, no session", async () => {
   const f = setup({ cloud: { origin: null, account: null, asleep: false } });
   assert.deepEqual(await f.chat.ensure(), { ok: false });
   assert.deepEqual(f.asked, []);
+});
+
+test("a self-hosted place reuses its held token across a restart, so the one-time code is never asked again", async () => {
+  const held = new Map();
+  const token = {
+    read: (origin) => held.get(origin) ?? null,
+    write: (origin, value) => { held.set(origin, value); return true; },
+    clear: () => { held.clear(); },
+  };
+  const f = setup({ token: () => token });
+  await f.chat.ensure();
+  assert.equal(f.grants, 1, "first click asks the one-time code once");
+  assert.equal(held.get(CLOUD), TOKEN, "the redeemed token is kept, the code is not");
+  // A room that still holds the token need not pair again: clicking again reuses it.
+  await f.chat.ensure();
+  assert.equal(f.grants, 1, "the held token is reused, the code is never re-asked");
+});
+
+test("a pairing code that is never given ends the click at once, never retried and never kept", async () => {
+  const held = new Map();
+  let asks = 0;
+  const token = { read: (o) => held.get(o) ?? null, write: (o, t) => { held.set(o, t); return true; }, clear: () => held.clear() };
+  const f = setup({ token: () => token, grant: async () => { asks += 1; return null; } });
+  assert.deepEqual(await f.chat.ensure(), { ok: false });
+  assert.equal(asks, 1, "asked once, not retried for a full wait");
+  assert.equal(f.asked.length, 0, "no pair request was sent on a cancelled code");
+  assert.equal(held.size, 0, "a cancelled pairing keeps nothing");
+});
+
+test("a token the self-hosted place refused is dropped, so the next click re-pairs with a fresh code", async () => {
+  const held = new Map([[CLOUD, TOKEN]]);
+  let clears = 0;
+  const token = {
+    read: (origin) => held.get(origin) ?? null,
+    write: (origin, value) => { held.set(origin, value); return true; },
+    clear: () => { clears += 1; held.clear(); },
+  };
+  const f = setup({ token: () => token });
+  // The held token is still there: the first ensure reuses it, no grant.
+  assert.deepEqual(await f.chat.ensure(), { ok: true });
+  assert.equal(f.grants, 0, "a held token is reused without a grant");
+  // The remote signed that token out: a fresh ensure drops it and pairs again with a new code.
+  f.asked.length = 0;
+  assert.deepEqual(await f.chat.ensure({ fresh: true }), { ok: true });
+  assert.equal(clears, 1, "a refused token is cleared from the isolated store");
+  assert.equal(f.grants, 1, "and a fresh code is asked once");
+  assert.equal(held.get(CLOUD), TOKEN, "the newly redeemed token is kept again");
+});
+
+test("a token write that fails is never revoked: this run stays open, and the next run re-pairs", async () => {
+  const held = new Map();
+  let asks = 0;
+  const token = {
+    read: (origin) => held.get(origin) ?? null,
+    write: () => false,
+    clear: () => held.clear(),
+  };
+  const f = setup({ token: () => token, grant: async () => { asks += 1; return { origin: CLOUD, code: `c${asks}` }; } });
+  // First open: the redeemed token is used in memory even though it could not be saved.
+  assert.deepEqual(await f.chat.ensure(), { ok: true });
+  assert.equal(f.asked.some(([url]) => url.endsWith("/api/auth/logout")), false, "a failed write must not revoke the just-redeemed token");
+  assert.equal(held.size, 0, "nothing was saved");
+  assert.equal(asks, 1, "asked for the one-time code once");
+  // A restart (fresh main, same store) has no held token, so it pairs again.
+  const f2 = setup({ token: () => token, grant: async () => { asks += 1; return { origin: CLOUD, code: `c${asks}` }; } });
+  assert.deepEqual(await f2.chat.ensure(), { ok: true });
+  assert.equal(asks, 2, "the next run asks a fresh one-time code");
 });
 
 function together(inPlace, over = {}) {

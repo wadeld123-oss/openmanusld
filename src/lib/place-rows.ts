@@ -19,7 +19,7 @@ import { localizedTaskTitle } from "./task-title";
 import { plainPreviewText } from "../../shared/plain-preview";
 import { MAUS_COLOR_NAMES, type MausColor } from "./mascot";
 import { openOtherPlaceBot, usePlacesTogetherPart, type BotHome, type PlaceBotRow, type PlacesTogetherState } from "./places-together";
-import { openPlaceBot } from "./place-chat";
+import { openInPlaceAvailable, openPlaceBot } from "./place-chat";
 
 /** How a place is doing, as main last said. Asleep and waking are normal for a Cloud, never an error. */
 export type PlaceHealth = NonNullable<PlacesTogetherState["other"]>["state"];
@@ -34,9 +34,10 @@ export interface Place {
   label: string;
 }
 
-/** The two places main lists today, as places. */
-export function placeOfHome(home: BotHome): Place {
-  return home === "cloud" ? { key: "cloud", kind: "my-cloud", label: t("cloudSetup.myCloud") } : { key: "computer", kind: "this-computer", label: t("place.local") };
+/** The two places main lists today, as places. `name`: the other place's own name (a self-hosted machine); without it,
+ * My Cloud stays under its built-in name. */
+export function placeOfHome(home: BotHome, name?: string): Place {
+  return home === "cloud" ? { key: "cloud", kind: "my-cloud", label: name ?? t("cloudSetup.myCloud") } : { key: "computer", kind: "this-computer", label: t("place.local") };
 }
 
 /** A bot's key in a list that holds several places: ids are unique only within one. */
@@ -114,8 +115,9 @@ function placedList(state: PlacesTogetherState | null): readonly PlacedBot[] {
   lastRows = other ? { home: other.home, rows } : null;
   const kept = new Map<string, { row: PlaceBotRow; health: PlaceHealth; bot: PlacedBot }>();
   const next = rows.map((row) => {
-    const key = placeKeyed(placeOfHome(row.home), row.id), had = adapted.get(key);
-    const entry = had && had.health === other!.state && sameRow(had.row, row) ? had : { row, health: other!.state, bot: placedBot(row, other!.state) };
+    const place = placeOfHome(row.home, other?.name);
+    const key = placeKeyed(place, row.id), had = adapted.get(key);
+    const entry = had && had.health === other!.state && sameRow(had.row, row) ? had : { row, health: other!.state, bot: placedBot(row, other!.state, place) };
     kept.set(key, entry);
     return entry.bot;
   });
@@ -147,13 +149,13 @@ const openers = new Map<string, { store: Dispatch<Action> | undefined; opener: D
 export function otherPlaceDispatch(bot: PlacedBot, store?: Dispatch<Action>): Dispatch<Action> {
   const had = openers.get(bot.id);
   if (had && had.store === store) return had.opener;
-  const { id, place } = bot.placedFrom;
+  const { id } = bot.placedFrom;
   let opening = false;
   const opener: Dispatch<Action> = (action) => {
     if ((action.type !== "select" && action.type !== "switchTask") || opening) return;
     opening = true;
     queueMicrotask(() => { opening = false; });
-    if (store && place.kind === "my-cloud") void openPlaceBot(id, store);
+    if (store && openInPlaceAvailable()) void openPlaceBot(id, store);
     else openOtherPlaceBot(id);
   };
   openers.set(bot.id, { store, opener });
