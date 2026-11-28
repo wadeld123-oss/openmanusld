@@ -269,6 +269,8 @@ export function createPlacesTogether({ pref, cloud, powerChecked, computer, loca
   const write = (value) => { if (untouchable()) throw new Error("The switch's file is not one this app can change."); pref.write(value); saved = { kept: value }; };
   const chosen = () => (untouchable() ? false : choiceIn(file().kept, account()));
   const account = () => cloud().account ?? null;
+  /** A self-hosted place, joined by hand through OMB_PLACES_MAC: it has a name where My Cloud's own cloud() carries none. */
+  const selfHosted = () => Boolean(cloud().name);
   /** The default's notes for the signed-in account: the notice was shown, and closed or used. */
   const noted = (key) => stamped(file().kept[key], account());
   const note = (key, value) => {
@@ -558,6 +560,21 @@ export function createPlacesTogether({ pref, cloud, powerChecked, computer, loca
       } catch { return { ok: false }; }
       finally { if (mine === epoch) { readying = Math.max(0, readying - 1); tell(); } }
     },
+    /** The self-hosted place's first pairing: the one-time code is asked and redeemed now, before any bot is listed, so a
+     * sign-in row that has no bots to click can still become a list. The same session `openInPlace` readies, but no row
+     * needs to exist first. This computer's page only. */
+    async pair(asking) {
+      sameScope();
+      if (asking !== "computer" || !active() || !inPlace || !selfHosted) return { ok: false };
+      const mine = epoch;
+      readying += 1;
+      tell();
+      try {
+        const ready = await inPlace.ensure({});
+        return { ok: mine === epoch && active() && ready?.ok === true };
+      } catch { return { ok: false }; }
+      finally { if (mine === epoch) { readying = Math.max(0, readying - 1); tell(); } }
+    },
     /** Whether My Cloud is awake now, as the Admin says it (asked again when its word is old), for a bot open in place
      * whose stream went quiet: never a request to My Cloud itself, which would wake it. This computer's page only. */
     async cloudAwake(asking) {
@@ -655,6 +672,7 @@ export function installPlacesTogether({ ipcMain, asking, together, rail = () => 
   ipcMain.handle("places-together:open", (event, botId) => together.open(side(event), String(botId)));
   ipcMain.handle("places-together:cloud-awake", (event) => together.cloudAwake(side(event)));
   ipcMain.handle("places-together:open-in-place", (event, botId, fresh) => together.openInPlace(side(event), String(botId), { fresh: fresh === true }));
+  ipcMain.handle("places-together:pair", (event) => together.pair(side(event)));
   ipcMain.handle("places-together:arrange", (event, entries) => together.arrange(side(event), entries));
   ipcMain.handle("places-together:new-bot-choice", (event) => together.newBotChoice(side(event)));
   ipcMain.handle("places-together:new-bot", (event) => together.newBot(side(event)));

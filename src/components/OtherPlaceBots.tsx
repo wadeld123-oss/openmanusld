@@ -33,9 +33,13 @@ const openMyCloud = () => (window.ogb?.remoteClient?.active ? undefined : window
 /** `icons`: the avatars-only sidebar, where the line is its icon alone, its words its tooltip and label. */
 export function OtherPlaceLine({ query = "", icons = false }: { query?: string; icons?: boolean }) {
   const said = usePlacesTogetherPart(saidOf);
+  const selfHosted = usePlacesTogetherPart((state) => (oneListOn(state) ? Boolean(state!.other?.name) : false));
   if (!said || query.trim()) return null;
   const { icon: Icon, words, opens } = SAID[said];
-  const open = opens ? openMyCloud() : undefined;
+  // A self-hosted place sign-in has no cloud page to open: it asks the pairing code here, in this window.
+  const open = said === "cloud:signin" && selfHosted
+    ? () => (window.ogb?.placesTogether?.pair?.() ?? Promise.resolve({ ok: false }))
+    : opens ? openMyCloud() : undefined;
   const [home, state] = said.split(":");
   const line = t(words);
   const body = <><Icon size={icons ? 16 : 13} aria-hidden="true" className={cn("shrink-0", said === "cloud:waking" && "animate-pulse motion-reduce:animate-none")} />{icons ? null : <span className="min-w-0">{line}</span>}</>;

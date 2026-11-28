@@ -81,6 +81,9 @@ export interface PlacesTogetherBridge {
    * this computer's server forwards it with, waking My Cloud first if it sleeps). `ok` false: open it with `open` instead.
    * Older apps lack it. */
   openInPlace?(botId: string, fresh?: boolean): Promise<{ ok: boolean }>;
+  /** This computer's page only: a self-hosted place's first pairing, asked now with no bot listed yet. `ok` false when
+   * there is nothing to pair (My Cloud, or already signed in). Older apps lack it. */
+  pair?(): Promise<{ ok: boolean }>;
   /** This computer's page only: whether My Cloud is awake now, by the Admin's word (never asking My Cloud). */
   cloudAwake?(): Promise<boolean>;
   onChanged(callback: () => void): () => void;
@@ -130,6 +133,7 @@ export interface PlacesTogether {
   switchedOff(): boolean;
   chosen(): boolean | null;
   openInPlace(asking: BotHome, botId: string, options?: { fresh?: boolean }): Promise<{ ok: boolean }>;
+  pair(asking: BotHome): Promise<{ ok: boolean }>;
   cloudAwake(asking: BotHome): Promise<boolean>;
   close(): void;
 }
