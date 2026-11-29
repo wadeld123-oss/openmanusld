@@ -123,18 +123,18 @@ describe("a My Cloud bot opens in this window", () => {
     expect(Source.made.map((source) => source.url)).toEqual(["/api/places/cloud/events?bot=cloud%3Ascout"]);
   });
 
-  it("opens on My Cloud's page instead when main can't ready it, or this computer's server can't read it", async () => {
+  it("stays on this page when main can't ready it, or this computer's server can't read it", async () => {
     window.ogb = { placesTogether: page } as never;
     await render();
     page.openInPlace.mockImplementation(async () => ({ ok: false }));
     await act(async () => q('[data-sidebar-bot-row="cloud:scout"]')!.click());
     await settled();
-    expect(page.open.mock.calls).toEqual([["scout"]]);
+    expect(page.open).not.toHaveBeenCalled();
     page.openInPlace.mockImplementation(async () => ({ ok: true }));
     served = () => new Response(JSON.stringify({ error: "no", code: "place_unsupported" }), { status: 404 });
     await act(async () => q('[data-sidebar-bot-row="cloud:tech"]')!.click());
     await settled();
-    expect(page.open.mock.calls).toEqual([["scout"], ["tech"]]);
+    expect(page.open).not.toHaveBeenCalled();
     expect(dispatch.mock.calls.some(([action]) => action.type === "select")).toBe(false);
   });
 

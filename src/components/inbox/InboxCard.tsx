@@ -1,3 +1,4 @@
+import { ownId } from "../../../shared/place-ids";
 // On a Team Cloud, in the person's inbox chat: one card that keeps what waits on them in view. It sits under the newest
 // line that needed them and updates in place: how many need them and how many are news, the newest few that need them
 // with their answers right there (the line it sits under answers on its own card), and the way into the whole inbox.
@@ -7,7 +8,7 @@ import { Check, CornerUpLeft, Inbox } from "lucide-react";
 import type { InboxRow, InboxView } from "../../../shared/inbox";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
-import { openInbox, useInboxView } from "@/state/inbox";
+import { inboxAt, openInbox, useInboxView } from "@/state/inbox";
 import { pendingApprovals, PendingApprovalActions } from "../PendingApproval";
 import { ASK_QUIET_ANSWER, ASK_QUIET_BUTTON, AskChoices, AskError } from "../AskCard";
 import { ELEVATED_CARD } from "../elevated";
@@ -22,7 +23,8 @@ const CARD_CHOICES = 3;
 
 /** The card goes under one line of the inbox conversation only: the line the inbox says it sits under. */
 export function InboxCardSlot({ threadId, messageId }: { threadId: string; messageId: string }) {
-  const view = useInboxView();
+  const aggregate = useInboxView();
+  const view = inboxAt(threadId) ?? aggregate;
   if (!view || view.threadId !== threadId || view.anchor !== messageId) return null;
   return <InboxCard view={view} />;
 }
@@ -91,7 +93,7 @@ export function InboxCard({ view }: { view: InboxView }) {
       {rows.map((row) => (
         <div key={row.id} className="border-t border-ink/[0.06] first-of-type:border-t-0">
           <InboxRowItem row={row} now={now} onOpen={openRow} onAction={run} inCard />
-          {row.id !== view.anchor && <div className="px-4 pb-3 ps-[2.625rem]"><Answers row={row} view={view} /></div>}
+          {ownId(row.id) !== view.anchor && <div className="px-4 pb-3 ps-[2.625rem]"><Answers row={row} view={view} /></div>}
         </div>
       ))}
     </section>

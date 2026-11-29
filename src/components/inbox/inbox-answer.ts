@@ -1,3 +1,4 @@
+import { ownId } from "../../../shared/place-ids";
 import type { AskQuestion } from "../../../shared/ask-question";
 import type { InboxRow } from "../../../shared/inbox";
 import { personWait, type PersonWaitKind } from "../../../shared/person-wait";
@@ -12,7 +13,7 @@ export type InboxAnswerKind = PersonWaitKind | "reply" | "none";
 
 /** The line as the chat shows it, so it answers here with the very card it asks with in the chat. */
 export const asMessage = (row: InboxRow): Message => ({
-  id: row.id, role: "bot", kind: row.secret ? "secret" : row.signIn ? "signin" : row.connector ? "connector" : "options", text: row.text, at: row.at,
+  id: ownId(row.id), role: "bot", kind: row.secret ? "secret" : row.signIn ? "signin" : row.connector ? "connector" : "options", text: row.text, at: row.at,
   ...(row.card ? { card: row.card } : {}), ...(row.secret ? { secret: row.secret } : {}), ...(row.signIn ? { signIn: row.signIn } : {}),
   ...(row.connector ? { connector: row.connector } : {}),
 } as Message);

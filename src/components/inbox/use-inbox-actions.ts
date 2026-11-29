@@ -1,3 +1,4 @@
+import { ownId } from "../../../shared/place-ids";
 import { useCallback } from "react";
 import type { InboxRow, InboxView } from "../../../shared/inbox";
 import { useShowThreads } from "@/lib/thread-preferences";
@@ -6,7 +7,7 @@ import { openThreadBeside } from "@/lib/room-feed";
 import { openThread } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { useStoreSelector } from "@/state/store-select";
-import { closeInbox, currentInboxPanel, doneInboxRow, openInbox, readInboxRow, refreshInbox } from "@/state/inbox";
+import { inboxForRow, closeInbox, currentInboxPanel, doneInboxRow, openInbox, readInboxRow, refreshInbox } from "@/state/inbox";
 import type { CardResponse } from "@/lib/card-answer";
 import { answerThread, closeResponse, type QuickAction } from "./inbox-view";
 import { attentionJumpAction, type AttentionThread } from "../SidebarBotActivity";
@@ -29,8 +30,9 @@ export function useInboxActions(view: InboxView | null) {
   const openInChat = useCallback((row: InboxRow) => {
     const sidePanelReadsIt = !phone && currentInboxPanel().open;
     if (!sidePanelReadsIt) readInboxRow(row);
+    const owner = inboxForRow(view, row);
     const target = row.origin ? { botId: row.origin.botId, threadId: row.origin.threadId, messageId: row.origin.messageId }
-      : view?.threadId && view.botId ? { botId: view.botId, threadId: view.threadId, messageId: row.id } : null;
+      : owner?.threadId && owner.botId ? { botId: owner.botId, threadId: owner.threadId, messageId: ownId(row.id) } : null;
     if (!target) return;
     if (phone || !openThreadBeside(dispatch, target.threadId, store.state())) openThread(dispatch, { botId: target.botId, threadId: target.threadId }, store.state(), showThreads);
     if (target.messageId) dispatch({ type: "focusMessage", threadId: target.threadId, messageId: target.messageId });

@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { ExternalLink, MoreHorizontal, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
-import { closePlaceBot, isPlaceId, noteChosen, openInPlaceAvailable, placeOwnId } from "@/lib/place-chat";
+import { closePlaceBot, isPlaceId, noteChosen, openPlaceBot, useFailedPlaceBot, openInPlaceAvailable, placeOwnId } from "@/lib/place-chat";
 import { openOtherPlaceBot } from "@/lib/places-together";
 import { isPlacedBot, type PlacedBot } from "@/lib/place-rows";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -82,6 +82,8 @@ export function PlacedBotMenuHost() {
 /** Keeps the store to what the person has open: a My Cloud bot opened in place goes once they choose anything else. */
 export function PlaceChatKeeper() {
   const chosen = useStoreSelector((state) => state.selectedId);
+  const dispatch = useStoreDispatch();
+  const failed = useFailedPlaceBot();
   const held = useRef<string | null>(null);
   useEffect(() => {
     noteChosen(chosen);
@@ -89,7 +91,11 @@ export function PlaceChatKeeper() {
     held.current = isPlaceId(chosen) ? chosen : null;
     if (was && was !== chosen) closePlaceBot(was);
   }, [chosen]);
-  return null;
+  if (!failed) return null;
+  return <div role="alert" className="fixed bottom-5 inset-x-0 z-50 mx-auto flex w-fit max-w-full items-center gap-3 rounded-lg bg-raised px-4 py-2 text-sm text-ink shadow">
+    <span>{t("together.state.offlineCloud")}</span>
+    <button type="button" className="text-accent hover:underline" onClick={() => void openPlaceBot(failed, dispatch)}>{t("cloudHome.tryAgain")}</button>
+  </div>;
 }
 
 /** The side panel of a My Cloud bot open in place: its settings, files, computer and everything else not in its

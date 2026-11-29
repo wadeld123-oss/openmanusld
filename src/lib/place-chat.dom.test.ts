@@ -30,6 +30,7 @@ const scout = { id: "cloud:scout", name: "Scout", threadId: "cloud:t1", title: "
 let store!: ReturnType<typeof useStore>;
 function Reader() { store = useStore(); return null; }
 let root: Root;
+let host: HTMLDivElement;
 const asked: string[] = [];
 const settle = () => act(async () => { for (let i = 0; i < 8; i++) await new Promise((done) => setTimeout(done, 0)); });
 const bots = () => store.state.bots.map((bot) => bot.id);
@@ -46,7 +47,8 @@ beforeEach(async () => {
     return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   });
   window.ogb = { placesTogether: { openInPlace: async () => ({ ok: true }), open: vi.fn(async () => true) } } as never;
-  root = createRoot(document.createElement("div"));
+  host = document.createElement("div");
+  root = createRoot(host);
   await act(async () => root.render(createElement(StoreProvider, null, createElement(Reader), createElement(PlaceChatKeeper))));
   await act(async () => local().say({ kind: "hello", cursor: "s:1", resumed: false }));
   await settle();
@@ -124,4 +126,26 @@ it("a turn streams in place: each delta of the reply shows live under the conver
   await act(async () => runtime({ type: "content.delta", streamKind: "assistant_text", delta: "have a balcony." }));
   expect(liveReplies("cloud:t1").map((item) => item.text)).toEqual(["Two of the four have a balcony."]);
   expect(liveReplies("t1")).toEqual([]);
+});
+
+it.each(["offline", "place_signin"])("keeps the current chat on %s and retries in the same window", async (reason) => {
+  const original = globalThis.fetch;
+  let available = false;
+  const prepare = vi.fn(async () => ({ ok: available || reason === "place_signin" }));
+  window.ogb!.placesTogether!.openInPlace = prepare;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    !available && String(input).startsWith("/api/bots/cloud%3A")
+      ? Promise.resolve(new Response(JSON.stringify({ code: reason }), { status: 502 }))
+      : original(input, init));
+  const selected = store.state.selectedId;
+  await act(async () => { expect(await openPlaceBot("scout", store.dispatch)).toBe("failed"); });
+  expect(store.state.selectedId).toBe(selected);
+  expect(host.querySelector('[role="alert"]')).toBeTruthy();
+  if (reason === "place_signin") expect(prepare.mock.calls).toContainEqual(["scout", true]);
+  available = true;
+  await act(async () => host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+  await settle();
+  expect(store.state.selectedId).toBe("cloud:scout");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(window.ogb!.placesTogether!.open).not.toHaveBeenCalled();
 });

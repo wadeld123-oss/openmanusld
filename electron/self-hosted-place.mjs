@@ -106,3 +106,15 @@ export function selfHostedTokenStore({ file, json = jsonFile(file), encrypt = nu
     },
   };
 }
+
+/** Fetch a configured self-hosted origin with its saved token; other origins retain their own session. */
+export function selfHostedFetch({ place, token, fetch: request }) {
+  return (url, init = {}) => {
+    const target = place();
+    if (!target || new URL(url).origin !== target.origin) return request(url, init);
+    const held = token()?.read(target.origin);
+    const headers = new Headers(init.headers);
+    if (held) headers.set("authorization", `Bearer ${held}`);
+    return request(url, { ...init, headers, credentials: "omit", redirect: "error" });
+  };
+}

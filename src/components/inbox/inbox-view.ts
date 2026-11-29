@@ -1,3 +1,4 @@
+import { inboxForRow } from "@/state/inbox";
 import { formatQuestionAnswers, questionChoices } from "../../../shared/ask-question";
 import type { InboxRow, InboxTab, InboxView } from "../../../shared/inbox";
 import { countsForYou, inboxGroup, inboxReason, type InboxGroup, type InboxReason } from "../../../shared/inbox-reason";
@@ -54,7 +55,7 @@ export const inboxFixes = (items: readonly NeedsYouItem[] | undefined, view: Inb
   (items ?? []).filter((item) => item.kind !== "message" && !(item.kind === "question" && view?.rows.some((row) => row.tab === "needs-you" && row.origin?.threadId === item.threadId)));
 
 /** The conversation an answer to this line goes to: a team's copy, in the inbox's own, or where it was asked anywhere else. */
-export const answerThread = (view: Pick<InboxView, "threadId"> | null, row: Pick<InboxRow, "origin">): string | null => view?.threadId ?? row.origin?.threadId ?? null;
+export const answerThread = (view: Pick<InboxView, "threadId"> | null, row: Pick<InboxRow, "origin" | "id">): string | null => inboxForRow(view, row)?.threadId ?? row.origin?.threadId ?? null;
 
 /** Who a line is from, and for whom when a bot was working for another or a guest asked. */
 export function senderLabel(row: Pick<InboxRow, "from" | "workingFor" | "askedBy">): string {

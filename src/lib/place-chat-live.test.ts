@@ -66,7 +66,7 @@ it("a dropped stream retries only after main says My Cloud is awake, and never k
   expect(made).toHaveLength(2);
 });
 
-it("a first open that never connects tries again at once, even while the Admin's word lags, then opens My Cloud's page", async () => {
+it("a first open that never connects tries again at once, even while the Admin's word lags, then reports the failure", async () => {
   const cannot = vi.fn();
   keepLive("cloud:scout", cannot, platform());
   made[0]!.onerror?.();

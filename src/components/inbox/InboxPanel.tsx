@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { t } from "@/lib/i18n";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
-import { closeInbox, markAllInboxRead, readInboxLine, useInboxMarkingAll, useInboxPanel, useInboxView, widenInbox } from "@/state/inbox";
+import { closeInbox, markAllInboxRead, readInboxLine, useInboxFailures, useInboxMarkingAll, useInboxPanel, useInboxView, widenInbox } from "@/state/inbox";
 import { sameJson } from "@/state/same-json";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { useActiveLocale } from "@/lib/use-active-locale";
@@ -29,6 +29,7 @@ import { ThreadFilterBar } from "./ThreadFilterBar";
 
 export const InboxPanel = memo(function InboxPanel() {
   const view = useInboxView();
+  const failures = useInboxFailures();
   const dispatch = useStoreDispatch();
   useActiveLocale();
   const panel = useInboxPanel();
@@ -131,6 +132,7 @@ export const InboxPanel = memo(function InboxPanel() {
           <X size={16} aria-hidden="true" />
         </button>
       </div>
+      {failures.map((source) => <p key={source} role="status" className="px-4 text-sm text-ink-secondary">{t("homeScreen.offlineNamed", { name: t(source === "local" ? "rail.thisComputer" : "cloudSetup.myCloud") })}</p>)}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {reading && view ? (
           <InboxReading view={view} row={reading} now={now} position={at >= 0 ? { index: at, count: rows.length } : null} onStep={step} />

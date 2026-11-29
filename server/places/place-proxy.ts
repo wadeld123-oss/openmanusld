@@ -42,6 +42,9 @@ const FILES_KEPT = 5_000;
 
 /** My Cloud's own routes, in its own ids, that a conversation opened in place uses. */
 const ROUTES: ReadonlyArray<readonly [string, RegExp]> = [
+  ["GET", /^\/api\/inbox(?:\/count)?$/],
+  ["POST", /^\/api\/inbox\/read-all$/],
+  ["POST", /^\/api\/inbox\/[\w-]+\/(?:read|unread|done)$/],
   ["GET", /^\/api\/bots\/[\w-]+$/],
   ["POST", /^\/api\/bots\/[\w-]+\/tasks$/],
   ["POST", /^\/api\/bots\/[\w-]+\/tasks\/[\w-]+$/],
@@ -54,6 +57,7 @@ const ROUTES: ReadonlyArray<readonly [string, RegExp]> = [
   ["POST", /^\/api\/bots\/[\w-]+\/messages\/[\w-]+\/edit$/],
   ["POST", /^\/api\/bots\/[\w-]+\/active-branch$/],
   ["POST", /^\/api\/bots\/[\w-]+\/always-allow$/],
+  ["POST", /^\/api\/groups\/[\w-]+\/messages$/],
   ["POST", /^\/api\/bots\/[\w-]+\/messages$/],
   ["POST", /^\/api\/bots\/[\w-]+\/read$/],
   ["POST", /^\/api\/bots\/[\w-]+\/interrupt$/],
@@ -99,7 +103,12 @@ export function placedPath(path: string): string | null {
     const own = name.slice(PLACE_FILE_PREFIX.length);
     return parts.length === 4 && SEGMENT.test(own) ? `/api/attachments/${own}` : "";
   }
-  if ((parts[2] !== "bots" && parts[2] !== "threads") || parts.length < 4) return null;
+  if (parts[2] === "places" && parts[3] === PLACE_KEY && parts[4] === "inbox") {
+    const rest = parts.slice(5).map(decoded);
+    return rest.every((part) => SEGMENT.test(part)) ? ["", "api", "inbox", ...rest].join("/") : "";
+  }
+  if (parts[2] === "groups" && (parts.length !== 5 || parts[4] !== "messages")) return null;
+  if ((parts[2] !== "bots" && parts[2] !== "threads" && parts[2] !== "groups") || parts.length < 4) return null;
   const id = decoded(parts[3]!);
   if (!isPlaceId(id)) return null;
   const own = ownId(id);

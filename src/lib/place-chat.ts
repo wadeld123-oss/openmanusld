@@ -6,14 +6,10 @@
 // The bot is in the page's store only while it is the one open: it comes in when its row is chosen, and goes when
 // another bot or page is chosen (PlaceChatKeeper). Its live turns come on a stream of their own, cut to that bot, and
 // feed the store exactly as this page's own stream does.
-//
-// A My Cloud that can't do this (an app from before it, a sign-in that fails, a route it lacks) opens as before: main
-// moves the window to My Cloud's own page at that bot. Nothing is half-shown.
-import type { Dispatch } from "react";
+import { useSyncExternalStore, type Dispatch } from "react";
 import { isPlaceId, ownId, placeId } from "../../shared/place-ids";
 import type { ServerFrame } from "../../shared/wire";
 import { placeFrame } from "./live-events";
-import { openOtherPlaceBot } from "./places-together";
 import { api } from "@/state/api";
 import type { Action, Bot } from "@/state/store";
 
@@ -23,7 +19,7 @@ export { isPlaceId };
 const OPEN_MESSAGES = 80;
 export const PLACE_EVENTS_PATH = "/api/places/cloud/events";
 const RETRY_MS = [1_000, 2_000, 5_000, 15_000];
-/** A stream that never opened after this many tries: the conversation can't be kept live here, so it opens there. */
+/** A stream that never opened after this many tries: the conversation can't be kept live here, so it needs a fresh attempt. */
 const FIRST_TRIES = 3;
 
 const bridge = () => (typeof window === "undefined" || window.ogb?.remoteClient?.active ? undefined : window.ogb?.placesTogether);
@@ -47,22 +43,35 @@ let chosen: string | null = null;
 let clicks = 0;
 let live: { key: string; stop: () => void } | null = null;
 
+let failedBot: string | null = null;
+const failureListeners = new Set<() => void>();
+function setFailure(id: string | null) {
+  if (failedBot === id) return;
+  failedBot = id;
+  for (const listener of failureListeners) listener();
+}
+function subscribeFailure(listener: () => void) {
+  failureListeners.add(listener);
+  return () => { failureListeners.delete(listener); };
+}
+export const useFailedPlaceBot = () => useSyncExternalStore(subscribeFailure, () => failedBot, () => null);
+
 export function noteChosen(id: string | null): void {
+  if (chosen !== id) { ++clicks; setFailure(null); }
   chosen = id;
 }
 
-/** Opens My Cloud's bot `id` (its id on My Cloud) here. `dispatch` is this page's store. Falls back to opening My Cloud's
- * page at it whenever it can't open here. */
-export async function openPlaceBot(id: string, dispatch: Dispatch<Action>): Promise<"here" | "there" | "overtaken"> {
+export async function openPlaceBot(id: string, dispatch: Dispatch<Action>): Promise<"here" | "failed" | "overtaken"> {
   const mine = ++clicks, before = chosen, key = placeId(id);
   const overtaken = () => mine !== clicks || chosen !== before;
-  const there = () => { openOtherPlaceBot(id); return "there" as const; };
+  setFailure(null);
+  const fail = () => { setFailure(id); return "failed" as const; };
   const page = bridge();
-  if (!page?.openInPlace) return there();
+  if (!page?.openInPlace) return fail();
   let opened: { ok: boolean } | null = null;
   try { opened = await page.openInPlace(id); } catch { opened = null; }
   if (overtaken()) return "overtaken";
-  if (!opened?.ok) return there();
+  if (!opened?.ok) return fail();
   let bot: Bot | null = null;
   const read = async () => {
     const answer = await api<{ bot: Bot }>(`/api/bots/${encodeURIComponent(key)}?messages=${OPEN_MESSAGES}`);
@@ -77,11 +86,12 @@ export async function openPlaceBot(id: string, dispatch: Dispatch<Action>): Prom
     }
   }
   if (overtaken()) return "overtaken";
-  if (!bot) return there();
+  if (!bot) return fail();
   dispatch({ type: "botPatched", bot: placeBot(bot) });
   dispatch({ type: "select", id: key });
   chosen = key;
-  keepLive(key, () => there());
+  keepLive(key, () => { if (clicks === mine && chosen === key) setFailure(id); }, browser(),
+    () => { if (clicks === mine && failedBot === id) setFailure(null); });
   return "here";
 }
 
@@ -132,7 +142,7 @@ const AWAKE_AGAIN_MS = 20_000;
  * reads are background work, and once it has gone quiet (My Cloud agreed to sleep, the connection dropped, the window was
  * hidden) it opens again only after main says My Cloud is awake: on a retry, or on the person's next click, key or
  * return to the window. A person who leaves the bot open never keeps My Cloud awake. Their own sends wake it. */
-export function keepLive(key: string, cannot: () => void, platform: Platform = browser()): () => void {
+export function keepLive(key: string, cannot: () => void, platform: Platform = browser(), recovered?: () => void): () => void {
   live?.stop();
   let source: ReturnType<Platform["createEventSource"]> | null = null, since: string | null = null, tries = 0, opened = false, stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null, again: ReturnType<typeof setTimeout> | null = null, looking = false, lookedAt = -Infinity;
@@ -142,12 +152,13 @@ export function keepLive(key: string, cannot: () => void, platform: Platform = b
     const url = `${PLACE_EVENTS_PATH}?bot=${encodeURIComponent(key)}${since ? `&since=${encodeURIComponent(since)}` : ""}`;
     const current = platform.createEventSource(url);
     source = current;
-    current.onopen = () => { opened = true; tries = 0; };
+    current.onopen = () => { opened = true; tries = 0; recovered?.(); };
     current.onerror = () => {
       if (source !== current) return;
       close();
       tries += 1;
       if (!opened && tries >= FIRST_TRIES) { stop(); cannot(); return; }
+      if (opened) cannot();
       timer = setTimeout(() => { timer = null; void look(true); }, RETRY_MS[Math.min(tries - 1, RETRY_MS.length - 1)]);
     };
     current.onmessage = (event) => {
@@ -168,7 +179,7 @@ export function keepLive(key: string, cannot: () => void, platform: Platform = b
   const look = async (retry: boolean) => {
     if (stopped || source || looking || !platform.visible()) return;
     // Before the stream has ever opened, main has just readied the session (My Cloud answered it, woken by the click):
-    // the Admin's word may lag behind that, so the first tries go straight on, and after them My Cloud's page opens.
+    // the Admin's word may lag behind that, so the first tries go straight on, before surfacing the connection failure.
     if (retry && !opened) { connect(); return; }
     if (!retry && performance.now() - lookedAt < AWAKE_LOOK_MS) return;
     looking = true;
@@ -213,4 +224,5 @@ export function resetPlaceChatForTest(): void {
   live = null;
   chosen = null;
   clicks = 0;
+  setFailure(null);
 }

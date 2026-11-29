@@ -71,6 +71,29 @@ const ask = (path: string, init: RequestInit = {}, owner: string | null = OWNER)
   fetch(`${localUrl}${path}`, { ...init, headers: { ...(owner ? { "x-openmausbot-desktop-owner": owner } : {}), ...(init.body ? { "content-type": "application/json" } : {}), ...init.headers } });
 
 describe("the conversation of a My Cloud bot, through this computer's server", () => {
+  it("forwards a placed room reply with its original message and thread ids", async () => {
+    const path = "/api/groups/cloud%3Aroom/messages";
+    const req = { method: "POST", body: JSON.stringify({ text: "Reply", threadId: "cloud:t1", replyToId: "line1" }) };
+    expect((await ask(path, req, null)).status).toBe(404);
+    expect(seen).toHaveLength(0);
+    expect((await ask(path, req)).status).toBe(200);
+    expect(seen[0]?.url).toBe("/api/groups/room/messages");
+    expect(JSON.parse(seen[0]!.body)).toEqual({ text: "Reply", threadId: "t1", replyToId: "line1" });
+  });
+
+  it("routes remote inbox reads and changes only through the desktop owner gate", async () => {
+    for (const [method, path] of [["GET", ""], ["GET", "/count"], ["POST", "/read-all"], ["POST", "/line1/read"], ["POST", "/line1/unread"], ["POST", "/line1/done"]]) {
+      const response = await ask(`/api/places/cloud/inbox${path}`, { method });
+      expect(response.status).toBe(200);
+      expect(seen.at(-1)?.url).toBe(`/api/inbox${path}`);
+      expect(seen.at(-1)?.method).toBe(method);
+    }
+    const before = seen.length;
+    expect((await ask("/api/places/cloud/inbox", {}, null)).status).toBe(404);
+    expect((await ask("/api/places/cloud/inbox/line1/delete", { method: "POST" })).status).not.toBe(200);
+    expect(seen).toHaveLength(before);
+  });
+
   it("reads it in My Cloud's ids and hands it back in the page's, files included, with no session or cookie in it", async () => {
     const answer = await ask("/api/bots/cloud%3Ascout?messages=80");
     expect(answer.status).toBe(200);
