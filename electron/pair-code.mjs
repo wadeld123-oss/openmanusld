@@ -38,6 +38,7 @@ export function createPairCodePrompt({ BrowserWindow, ipcMain, icon }) {
       webPreferences: {
         contextIsolation: true, sandbox: true, nodeIntegration: false,
         preload: fileURLToPath(new URL("./pair-code-preload.cjs", import.meta.url)),
+        additionalArguments: [`--omb-pair-code-nonce=${nonce}`],
       },
     });
     win.setMenu(null);
@@ -48,6 +49,8 @@ export function createPairCodePrompt({ BrowserWindow, ipcMain, icon }) {
       if (settled) return;
       settled = true;
       ipcMain.removeListener(channel, onCode);
+      ipcMain.removeListener("pair-code:close", onCloseIpc);
+      signal?.removeEventListener("abort", abort);
       if (open && open.win === win) open = null;
       if (!win.isDestroyed()) win.destroy();
       resolve(value);
@@ -63,12 +66,14 @@ export function createPairCodePrompt({ BrowserWindow, ipcMain, icon }) {
     };
 
     ipcMain.on(channel, onCode);
-    const onCloseIpc = () => onClose();
-    ipcMain.on("pair-code:close", (_event) => { if (_event.sender === win.webContents) onCloseIpc(); });
+    const onCloseIpc = (event) => {
+      if (!settled && !win.isDestroyed() && event.sender === win.webContents) onClose();
+    };
+    const abort = () => onClose();
+    ipcMain.on("pair-code:close", onCloseIpc);
     win.on("closed", onClose);
     open = { win, onCloseIpc };
 
-    const abort = () => onCloseIpc();
     if (signal) {
       if (signal.aborted) { abort(); return; }
       signal.addEventListener("abort", abort, { once: true });
