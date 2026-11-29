@@ -44,10 +44,15 @@ let clicks = 0;
 let live: { key: string; stop: () => void } | null = null;
 
 let failedBot: string | null = null;
+/** "signin": the pairing has to be done again. "offline": the machine can't be reached. The window stays where it is. */
+export type PlaceFail = "offline" | "signin";
+let failedKind: PlaceFail | null = null;
 const failureListeners = new Set<() => void>();
-function setFailure(id: string | null) {
-  if (failedBot === id) return;
+function setFailure(id: string | null, kind: PlaceFail = "offline") {
+  const nextKind = id ? kind : null;
+  if (failedBot === id && failedKind === nextKind) return;
   failedBot = id;
+  failedKind = nextKind;
   for (const listener of failureListeners) listener();
 }
 function subscribeFailure(listener: () => void) {
@@ -55,6 +60,7 @@ function subscribeFailure(listener: () => void) {
   return () => { failureListeners.delete(listener); };
 }
 export const useFailedPlaceBot = () => useSyncExternalStore(subscribeFailure, () => failedBot, () => null);
+export const useFailedPlaceKind = () => useSyncExternalStore(subscribeFailure, () => failedKind, () => null);
 
 export function noteChosen(id: string | null): void {
   if (chosen !== id) { ++clicks; setFailure(null); }
@@ -65,7 +71,7 @@ export async function openPlaceBot(id: string, dispatch: Dispatch<Action>): Prom
   const mine = ++clicks, before = chosen, key = placeId(id);
   const overtaken = () => mine !== clicks || chosen !== before;
   setFailure(null);
-  const fail = () => { setFailure(id); return "failed" as const; };
+  const fail = (kind: PlaceFail = "offline") => { setFailure(id, kind); return "failed" as const; };
   const page = bridge();
   if (!page?.openInPlace) return fail();
   let opened: { ok: boolean } | null = null;
@@ -78,15 +84,20 @@ export async function openPlaceBot(id: string, dispatch: Dispatch<Action>): Prom
     if (!answer?.bot || answer.bot.id !== key) throw new Error("not this bot");
     return answer.bot;
   };
+  let signin = false;
   try { bot = await read(); } catch (error) {
     // The session was signed out at My Cloud, or this computer's server restarted without it: main opens a new one, once.
     const code = (error as { body?: { code?: unknown } }).body?.code;
-    if (!overtaken() && (code === "place_signin" || code === "place_closed")) {
-      try { if ((await page.openInPlace(id, true))?.ok && !overtaken()) bot = await read(); } catch { bot = null; }
+    signin = code === "place_signin";
+    if (!overtaken() && (signin || code === "place_closed")) {
+      try { if ((await page.openInPlace(id, true))?.ok && !overtaken()) bot = await read(); } catch (again) {
+        signin = signin || (again as { body?: { code?: unknown } }).body?.code === "place_signin";
+        bot = null;
+      }
     }
   }
   if (overtaken()) return "overtaken";
-  if (!bot) return fail();
+  if (!bot) return fail(signin ? "signin" : "offline");
   dispatch({ type: "botPatched", bot: placeBot(bot) });
   dispatch({ type: "select", id: key });
   chosen = key;

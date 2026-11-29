@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { t } from "@/lib/i18n";
+import { useOtherPlaceBots } from "@/lib/place-rows";
+import { membersOfRoom } from "@/lib/room-members";
 import { catchUpOldMarks, openFeedThread } from "@/lib/room-feed";
 import { simpleRoomHeader } from "@/lib/room-panel";
 import { roomThreadAttention, roomThreadSpeakerId, roomThreadWorking } from "@/lib/room-threads";
@@ -10,6 +12,7 @@ import { sameDrawnBots } from "@/lib/drawn-bots";
 import type { Bot, Group } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { BotAvatar } from "../Avatar";
 import { ChatErrorBanner, ChatNotice } from "../ChatErrorBanner";
 import { ChatBackdrop, GlassBar, GlassScrollFrame } from "../GlassScrollFrame";
 import { ManageMembersPanel } from "../ManageMembersPanel";
@@ -66,7 +69,12 @@ const folds = (row: FeedRowData, openThread: string | null) =>
 export function RoomFeedView({ group }: { group: Group }) {
   const dispatch = useStoreDispatch();
   const store = useStoreRef();
-  const bots = useStoreSelector((state) => state.bots, sameDrawnBots);
+  const localBots = useStoreSelector((state) => state.bots, sameDrawnBots);
+  const placed = useOtherPlaceBots("");
+  const bots = useMemo(() => {
+    const seen = new Set(placed.map((bot) => bot.id));
+    return [...placed, ...localBots.filter((bot) => !seen.has(bot.id))];
+  }, [placed, localBots]);
   const you = useStoreSelector((state) => state.config?.profile?.name?.trim()) || t("room.feed.you");
   const error = useStoreSelector((state) => state.error);
   const notice = useStoreSelector((state) => state.notice);
@@ -74,7 +82,7 @@ export function RoomFeedView({ group }: { group: Group }) {
   const advanced = useAdvancedMode();
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const simpleHeader = simpleRoomHeader({ advanced, remoteClient, group });
-  const members = useMemo(() => group.memberIds.map((id) => bots.find((bot) => bot.id === id)).filter((bot): bot is Bot => Boolean(bot)), [group.memberIds, bots]);
+  const members = useMemo(() => membersOfRoom(group.memberIds, localBots, placed), [group.memberIds, localBots, placed]);
   const [membersOpen, setMembersOpen] = useState(false);
   const [folderOpen, setFolderOpen] = useState(false);
   const membersTriggerRef = useRef<HTMLButtonElement>(null);
@@ -183,7 +191,13 @@ export function RoomFeedView({ group }: { group: Group }) {
                 </p>
               )
             ) : rows.length === 0 ? (
-              <div className="py-6 text-center text-[13px] leading-[18px]">
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center text-[13px] leading-[18px]">
+                <div className="flex -space-x-2">
+                  {members.slice(0, 3).map((bot) => (
+                    <BotAvatar key={bot.id} bot={bot} state="happy" size={44} motion="none" motionKey={0} animated={false} />
+                  ))}
+                </div>
+                <div className="text-[17px] font-semibold text-ink">{group.name}</div>
                 <p className="text-ink-secondary">{t("room.feed.empty")}</p>
                 {team && <p data-feed-split-hint="" className="mt-1 text-ink-tertiary">{t("room.feed.splitHint")}</p>}
               </div>

@@ -55,8 +55,12 @@ export function createPairCodePrompt({ BrowserWindow, ipcMain, icon }) {
       if (!win.isDestroyed()) win.destroy();
       resolve(value);
     };
-    const onCode = (_event, raw) => {
-      if (_event.sender !== win.webContents) return;
+    const liveSender = (event) => {
+      if (settled || win.isDestroyed()) return false;
+      try { return event.sender === win.webContents; } catch { return false; }
+    };
+    const onCode = (event, raw) => {
+      if (!liveSender(event)) return;
       const trimmed = typeof raw === "string" ? raw.trim() : "";
       settle(trimmed ? { code: trimmed } : null);
     };
@@ -67,7 +71,7 @@ export function createPairCodePrompt({ BrowserWindow, ipcMain, icon }) {
 
     ipcMain.on(channel, onCode);
     const onCloseIpc = (event) => {
-      if (!settled && !win.isDestroyed() && event.sender === win.webContents) onClose();
+      if (liveSender(event)) onClose();
     };
     const abort = () => onClose();
     ipcMain.on("pair-code:close", onCloseIpc);

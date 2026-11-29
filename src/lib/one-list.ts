@@ -34,8 +34,16 @@ export interface OneListInput<B extends Bot> {
   arranged: readonly ArrangedBot[];
   /** A bot's key in the one list: its place and its own id there. */
   keyOf: (bot: B) => string;
-  /** Where a bot of the other place with no entry lands. */
+  /** Where a bot of the other place with no entry lands. Ignored for an unplaced bot when `fileBySection` is set. */
   landing: string;
+  /** The other place's bots sit in their own department name, the same name as this page's. Same names are one
+   * department. A bot with no department stays outside any. A bot kept in the place's landing bucket is drawn by its
+   * own department again. A stored department that is neither the bot's own, nor one of `remoteSections`, nor one a
+   * bot of this page already uses, is the same kind of leftover bucket. */
+  fileBySection?: boolean;
+  /** The other place's own department names. With `fileBySection`, a stored place outside this list does not pull a
+   * bot out of the department it already belongs to. */
+  remoteSections?: readonly string[];
   /** The home place's departments are known for sure (its page's store has loaded; on the other page, that place is
    * ready). Only then does a bot kept in a department the home place lacks go back to the place's own: while they are
    * not known yet (the app starting, a place loading, asleep or out of reach), every bot is drawn where it was kept. */
@@ -58,7 +66,7 @@ export const pageLevel = (bot: Bot): boolean => Boolean(bot.pinned) || (Boolean(
 
 /** The one list's bots in order, each in its department, and the departments in order: the home place's, then any other
  * a bot was put in (the place's department among them). Each department's bots keep the relative order given here. */
-export function layOneList<B extends Bot>({ homeBots, homeSections, otherBots, arranged, keyOf, landing, certain }: OneListInput<B>): { bots: B[]; sections: string[]; fallback: ReadonlySet<string> } {
+export function layOneList<B extends Bot>({ homeBots, homeSections, otherBots, arranged, keyOf, landing, certain, fileBySection = false, remoteSections }: OneListInput<B>): { bots: B[]; sections: string[]; fallback: ReadonlySet<string> } {
   const lists = new Map<string, string[]>(), byKey = new Map<string, B>(), sectionOf = new Map<string, string>();
   const list = (section: string) => { let ids = lists.get(section); if (!ids) lists.set(section, (ids = [])); return ids; };
   const kept: B[] = [];
@@ -72,17 +80,27 @@ export function layOneList<B extends Bot>({ homeBots, homeSections, otherBots, a
   // A department the home place no longer has (renamed or deleted elsewhere: the Team map, another window, a phone) holds
   // nothing here: its bots go back to the place's own department, never to a department of a name the server lacks.
   const known = new Set(["", landing, ...homeSections, ...homeBots.map((bot) => bot.section ?? "")]);
-  const sectionFor = (entry: ArrangedBot | undefined) => (!entry ? undefined : entry.section === LANDING_SECTION ? landing : !certain || known.has(entry.section) ? entry.section : undefined);
+  const remote = fileBySection && remoteSections ? new Set(remoteSections) : null;
+  const homeUsed = new Set(homeBots.map((bot) => bot.section ?? "").filter(Boolean));
+  const sectionFor = (entry: ArrangedBot | undefined, bot?: Bot) => {
+    if (!entry) return undefined;
+    if (entry.section === LANDING_SECTION) return landing;
+    // A leftover bucket (the old separate "MAC bots" list) is not a department of either side. The bot goes back to
+    // the department it already named. A drag into one of those departments, or into one this page's own bots use, stays.
+    if (remote && bot && entry.section !== (bot.section ?? "") && !remote.has(entry.section) && !homeUsed.has(entry.section)) return undefined;
+    return !certain || known.has(entry.section) ? entry.section : undefined;
+  };
   let waiting: Array<{ key: string; section: string; after: string | null | undefined }> = [];
   /** Bots kept somewhere the layout could not draw them, shown in the place's own department instead: never written
    * from where they are drawn, so main's list being behind can never cost the person where they put them. */
   const fallback = new Set<string>();
   for (const bot of otherBots) {
     if (pageLevel(bot)) { kept.push(bot); continue; }
-    const key = keyOf(bot), entry = entries.get(key), section = sectionFor(entry);
+    const key = keyOf(bot), raw = entries.get(key), entry = fileBySection && raw?.section === LANDING_SECTION ? undefined : raw, section = sectionFor(entry, bot);
     byKey.set(key, bot);
     if (entry && section === undefined) fallback.add(key);
-    waiting.push(section !== undefined ? { key, section, after: entry!.after } : { key, section: landing, after: undefined });
+    const own = fileBySection ? (bot.section ?? "") : landing;
+    waiting.push(section !== undefined ? { key, section, after: entry!.after } : { key, section: own, after: undefined });
   }
   // A bot goes in right under the bot it was put under, once that one is in place; at the top for none. One whose bot
   // above is gone, or now in another department, goes at the end of its department, as does a new one.

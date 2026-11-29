@@ -7,7 +7,8 @@ import { createPortal } from "react-dom";
 import { ExternalLink, MoreHorizontal, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
-import { closePlaceBot, isPlaceId, noteChosen, openPlaceBot, useFailedPlaceBot, openInPlaceAvailable, placeOwnId } from "@/lib/place-chat";
+import { closePlaceBot, isPlaceId, noteChosen, openPlaceBot, useFailedPlaceBot, useFailedPlaceKind, openInPlaceAvailable, placeOwnId } from "@/lib/place-chat";
+import { openFilePreview, type FilePreview } from "@/lib/file-preview";
 import { openOtherPlaceBot } from "@/lib/places-together";
 import { isPlacedBot, type PlacedBot } from "@/lib/place-rows";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -91,9 +92,10 @@ export function PlaceChatKeeper() {
     held.current = isPlaceId(chosen) ? chosen : null;
     if (was && was !== chosen) closePlaceBot(was);
   }, [chosen]);
+  const kind = useFailedPlaceKind();
   if (!failed) return null;
   return <div role="alert" className="fixed bottom-5 inset-x-0 z-50 mx-auto flex w-fit max-w-full items-center gap-3 rounded-lg bg-raised px-4 py-2 text-sm text-ink shadow">
-    <span>{t("together.state.offlineCloud")}</span>
+    <span>{t(kind === "signin" ? "together.inPlace.signin" : "together.inPlace.offline")}</span>
     <button type="button" className="text-accent hover:underline" onClick={() => void openPlaceBot(failed, dispatch)}>{t("cloudHome.tryAgain")}</button>
   </div>;
 }
@@ -113,6 +115,52 @@ export function PlacedBotPanel({ bot }: { bot: Bot }) {
       <button type="button" onClick={() => { close(); openOtherPlaceBot(placeOwnId(bot.id)); }}
         className="flex h-9 items-center justify-center gap-2 self-start rounded-full bg-raised px-3.5 text-[13px] font-medium text-ink hover:bg-raised-hover">
         <ExternalLink size={14} aria-hidden="true" />{t("together.openThere")}
+      </button>
+    </div>
+  </aside>;
+}
+
+const previewKind = (name: string): FilePreview["kind"] | null => {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".md")) return "markdown";
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
+  if (/\.(?:txt|csv|json|log)$/.test(lower)) return "text";
+  return null;
+};
+
+/** The computer side of a Mac bot, in this window. It is not this Windows machine's screen, and it does not load the
+ * Mac page into the main window. Files already named in the conversation open here. */
+export function PlacedComputerPanel({ bot }: { bot: Bot }) {
+  const dispatch = useStoreDispatch(), simple = !useAdvancedMode();
+  const close = () => dispatch({ type: "toggleComputer", open: false });
+  const files = bot.messages.flatMap((message) => {
+    const attachments = (message as { attachments?: Array<{ name?: string; path?: string }> }).attachments ?? [];
+    return attachments.flatMap((file) => {
+      const name = file.name || file.path || "";
+      return name ? [{ messageId: message.id, name, path: file.path || name }] : [];
+    });
+  });
+  return <aside role="dialog" aria-labelledby="placed-computer-title" data-placed-computer="" className={sidePanelCls(false, simple)}>
+    <div className="flex shrink-0 items-center justify-between px-4 py-3">
+      <span id="placed-computer-title" className="truncate text-[15px] font-semibold text-ink">{bot.name}</span>
+      <button type="button" onClick={close} aria-label={t("botSettings.simple.close")} className="rounded-md p-1 text-ink-secondary hover:bg-control hover:text-ink"><X size={18} className="pointer-events-none" /></button>
+    </div>
+    <div className="flex flex-col gap-3 px-4 pb-4 text-[13px] leading-[18px] text-ink-secondary">
+      <p>{t("together.inPlace.computer")}</p>
+      {files.length > 0 && <ul className="flex flex-col gap-1">
+        {files.map((file) => {
+          const kind = previewKind(file.name);
+          return <li key={`${file.messageId}:${file.name}`}>
+            <button type="button" className="truncate text-left text-ink hover:underline disabled:no-underline" disabled={!kind}
+              onClick={(event) => { if (!kind) return; openFilePreview({ kind, path: file.path, name: file.name, message: { threadId: bot.threadId, messageId: file.messageId }, opener: event.currentTarget }); }}>
+              {file.name}
+            </button>
+          </li>;
+        })}
+      </ul>}
+      <button type="button" onClick={() => void openPlaceBot(placeOwnId(bot.id), dispatch)}
+        className="flex h-9 items-center justify-center gap-2 self-start rounded-full bg-raised px-3.5 text-[13px] font-medium text-ink hover:bg-raised-hover">
+        {t("cloudHome.tryAgain")}
       </button>
     </div>
   </aside>;

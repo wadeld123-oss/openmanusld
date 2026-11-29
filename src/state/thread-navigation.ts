@@ -1,4 +1,6 @@
 import { notificationTrayPinned } from "@/lib/notification-preferences";
+import { openPlaceBot } from "@/lib/place-chat";
+import { isPlaceId, ownId } from "../../shared/place-ids";
 import type { Action, AppState } from "./store";
 import { openOwnTeamChat, teamChats } from "./team-chats";
 import { teamThreadToOpen } from "./team-side";
@@ -129,9 +131,14 @@ export function openThread(
     if (roomFeedShows(state.config, group)) dispatch(openFeedThread(group.id, target.threadId));
     else if (group.threadId !== target.threadId) dispatch({ type: "switchGroupTask", groupId: group.id, threadId: target.threadId });
   } else if (owner) openBotThread(dispatch, owner, target.threadId, threadsShown);
-  else if (named) openBot(dispatch, named, threadsShown);
+  else if (isPlaceId(target.botId)) {
+    // The Mac bot is not in this computer's store until it is opened here. The id keeps cloud: so it cannot land on a
+    // local bot that happens to share the raw id.
+    dispatch({ type: "select", id: target.botId });
+    void openPlaceBot(ownId(target.botId), dispatch);
+  } else if (named) openBot(dispatch, named, threadsShown);
   dispatch({ type: "revealThread", threadId: target.threadId });
-  if (group || owner) return true;
+  if (group || owner || isPlaceId(target.botId)) return true;
   dispatch({ type: "notice", notice: { kind: "thread-gone", botName: named?.name ?? null } });
   return false;
 }

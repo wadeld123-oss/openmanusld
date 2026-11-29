@@ -26,6 +26,7 @@ import { roomActivityVisible } from "@/lib/room-activity";
 import { StatusActivityRow } from "@/components/StatusActivityRow";
 import { botTextShowsSpeaker, laterTextOwns, runShowsSpeaker } from "@/lib/room-speaker"; import { roomAddressees } from "@/lib/room-addressees";
 import { defaultResponderName, groupResponseHint, jevRoomRoutingOn } from "@/lib/group-routing";
+import { useOtherPlaceBots } from "@/lib/place-rows";
 import { FailedTurnRow, MessageBoundary } from "./ChatView";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useCanReact } from "./Reactions";
@@ -346,10 +347,16 @@ export function GroupView({ group, inForkPanel = false, bare = false }: { group:
   useChatFindRequests(group.threadId, findOpen, setFindOpen);
   useChatFindShortcut(inForkPanel, Boolean(state.forkPanel), setFindOpen);
 
-  const members = useMemo(
-    () => group.memberIds.map((id) => state.bots.find((b) => b.id === id)).filter((b): b is Bot => Boolean(b)),
-    [group.memberIds, state.bots],
-  );
+  const placed = useOtherPlaceBots("");
+  const members = useMemo(() => {
+    const byId = new Map<string, Bot>();
+    for (const bot of placed) byId.set(bot.id, bot);
+    for (const bot of state.bots) if (!byId.has(bot.id)) byId.set(bot.id, bot);
+    return group.memberIds.flatMap((id) => {
+      const bot = byId.get(id);
+      return bot ? [bot] : [];
+    });
+  }, [group.memberIds, state.bots, placed]);
   const speaker = members.find((b) => b.id === group.busyBotId);
   const threadWorking = roomThreadWorking(group, group.threadId);
   const threadSpeakerId = roomThreadSpeakerId(group, group.threadId);

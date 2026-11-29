@@ -58,8 +58,12 @@ export function useOneList(own: Bot[], placed: readonly PlacedBot[], ownSections
   const kept = (id: string) => id.includes(":") !== mirror;
   const otherPlace = home === "cloud" ? "computer" : "cloud", keptKey = (key: string) => key.startsWith(`${otherPlace}:`);
   const landing = placeDepartment(home === "cloud" ? "computer" : "cloud"), certain = mirror ? view.ready : loaded;
-  const laid = layOneList<Bot>({ certain,
-    homeBots: mirror ? placed : own, homeSections: mirror ? view.sections : ownSections, otherBots: mirror ? own : placed,
+  // This computer's page: one department list. The other place's names lead; a name that exists on both sides is one
+  // department. Bots of either side file by that name. The other page keeps the landing bucket it had.
+  const remoteSections = mirror ? [] as readonly string[] : view.sections;
+  const homeSections = mirror ? view.sections : [...view.sections, ...ownSections.filter((name) => !view.sections.includes(name))];
+  const laid = layOneList<Bot>({ certain, fileBySection: !mirror, remoteSections,
+    homeBots: mirror ? placed : own, homeSections, otherBots: mirror ? own : placed,
     arranged, keyOf: (bot) => (isPlacedBot(bot) ? bot.id : keyOf(bot.id)), landing,
   });
   const virtual = (name: string) => !mirror && !ownSections.includes(name) && !own.some((bot) => bot.section === name);
@@ -88,7 +92,9 @@ export function useOneList(own: Bot[], placed: readonly PlacedBot[], ownSections
       kept,
       movable: (id) => !mirror || !id.includes(":"),
       place: (list, order, moved) => {
-        if (!(list && list !== landing && virtual(list) && order.some(kept))) return void place(list, order, moved);
+        // A department the other place already has is only drawn here. Making it on this page's server would start a
+        // second list, and nothing here writes the other place's departments.
+        if (!(list && list !== landing && virtual(list) && order.some(kept) && !remoteSections.includes(list))) return void place(list, order, moved);
         // A failed make stores nothing, so the drop goes back; a department main would not fill is taken away again.
         void create(list).then(() => place(list, order, moved).then((saved) => (saved ? undefined : unmake(list)))).catch(failed);
       },

@@ -4,7 +4,9 @@ import { ChevronRight, FileText, Folder, MessagesSquare, Users, X } from "lucide
 
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { useOtherPlaceBots } from "@/lib/place-rows";
 import { closeRoomPanel } from "@/lib/room-panel";
+import { membersOfRoom } from "@/lib/room-members";
 import { responderShortLabel } from "@/lib/room-responder";
 import type { LocaleKey } from "@/locales";
 import { useStore, type Bot, type Group } from "@/state/store";
@@ -12,6 +14,7 @@ import { BotAvatar } from "../Avatar";
 import { useCaptionChrome } from "../DesktopCapabilities";
 import { ManageMembersPanel } from "../ManageMembersPanel";
 import { useBulletinEditor } from "../RoomBulletin";
+import { farMembersOf } from "../RoomFarMembers";
 import { RoomMoreMenu } from "../RoomMoreMenu";
 import { RoomWorkingFolder, roomWorkingFolder } from "../RoomWorkingFolder";
 import { buttonCls, Card, ColRow, NavRow, PageHeader, roundButtonCls, rowCls, RowText } from "../bot-panel/rows";
@@ -122,10 +125,12 @@ export function RoomPanel({ group, overlay = false }: { group: Group; overlay?: 
   const bodyRef = useRef<HTMLDivElement>(null);
   const membersRowRef = useRef<HTMLButtonElement>(null);
   const leftPage = useRef<RoomPage | null>(null);
+  const placed = useOtherPlaceBots("");
   const members = useMemo(
-    () => group.memberIds.map((id) => state.bots.find((bot) => bot.id === id)).filter((bot): bot is Bot => Boolean(bot)),
-    [group.memberIds, state.bots],
+    () => membersOfRoom(group.memberIds, state.bots, placed),
+    [group.memberIds, state.bots, placed],
   );
+  const memberCount = members.length + farMembersOf(group).filter((member) => !members.some((bot) => bot.id === member.id)).length;
   const folder = roomWorkingFolder(group);
   const closeMembers = useCallback(() => setMembersOpen(false), []);
 
@@ -213,7 +218,7 @@ export function RoomPanel({ group, overlay = false }: { group: Group; overlay?: 
                   data-panel-row="members"
                   icon={Users}
                   title={t("room.panel.members")}
-                  value={String(members.length)}
+                  value={String(memberCount)}
                   onClick={() => setMembersOpen(true)}
                 />
               </Card>

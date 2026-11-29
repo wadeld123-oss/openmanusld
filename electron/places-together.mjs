@@ -132,16 +132,40 @@ export function previewOf(bot) {
   return line || null;
 }
 
+/** A thread id this list can keep: the bot's own, the one it calls its main thread, or the first conversation on it. */
+export function threadOf(bot) {
+  const take = (value) => { const id = typeof value === "string" ? value.trim() : ""; return ID.test(id) ? id : ""; };
+  const direct = take(bot.threadId) || take(bot.mainThreadId);
+  if (direct) return direct;
+  const tasks = Array.isArray(bot.tasks) ? bot.tasks : [];
+  for (const task of tasks) {
+    if (!record(task) || task.routineRunId) continue;
+    const id = take(task.threadId);
+    if (id) return id;
+  }
+  return "";
+}
+
+/** The engine and model the bot named, as plain words. Nothing when either is missing: this row never invents one. */
+function modelOf(bot) {
+  const selection = record(bot.modelSelection) ? bot.modelSelection : null;
+  if (!selection) return null;
+  const instanceId = text(selection.instanceId, 128), model = text(selection.model, 120);
+  const plain = (value) => value && ![...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
+  return plain(instanceId) && plain(model) ? { instanceId, model } : null;
+}
+
 /** One bot of the other place as its row: who it is, how it looks and how it is doing. A bot that is archived, hidden
  * from the sidebar, or only the pointer a move left behind, has no row. */
 export function botRow(bot, home) {
-  if (!record(bot) || !ID.test(String(bot.id)) || !ID.test(String(bot.threadId)) || bot.hidden || bot.sidebarHidden || bot.movedTo) return null;
+  const threadId = record(bot) ? threadOf(bot) : "";
+  if (!record(bot) || !ID.test(String(bot.id)) || !threadId || bot.hidden || bot.sidebarHidden || bot.movedTo) return null;
   const name = text(bot.name, 80);
   if (!name) return null;
-  const open = Array.isArray(bot.tasks) ? bot.tasks.find((task) => record(task) && task.threadId === bot.threadId) : null;
-  const title = text(bot.title, 80), chat = text(open?.title, 80), section = sectionName(bot.section), preview = previewOf(bot), color = look(bot.color), body = look(bot.mascotBody), face = look(bot.mascotFaceColor), tint = look(bot.mascotBodyColor), fur = look(bot.mascotMaterial);
-  return { home, id: bot.id, threadId: bot.threadId, name, ...(title ? { title } : {}), ...(chat ? { chat } : {}), ...(section ? { section } : {}), ...(color ? { color } : {}),
-    ...(body ? { mascotBody: body } : {}), ...(face ? { mascotFaceColor: face } : {}), ...(tint ? { mascotBodyColor: tint } : {}), ...(fur ? { mascotMaterial: fur } : {}), ...(bot.chiefOfStaff === true ? { chief: true } : {}), ...(preview ? { preview } : {}), ...rowState(bot) };
+  const open = Array.isArray(bot.tasks) ? bot.tasks.find((task) => record(task) && task.threadId === threadId) : null;
+  const title = text(bot.title, 80), chat = text(open?.title, 80), section = sectionName(bot.section), preview = previewOf(bot), color = look(bot.color), body = look(bot.mascotBody), face = look(bot.mascotFaceColor), tint = look(bot.mascotBodyColor), fur = look(bot.mascotMaterial), model = modelOf(bot);
+  return { home, id: bot.id, threadId, name, ...(title ? { title } : {}), ...(chat ? { chat } : {}), ...(section ? { section } : {}), ...(color ? { color } : {}),
+    ...(body ? { mascotBody: body } : {}), ...(face ? { mascotFaceColor: face } : {}), ...(tint ? { mascotBodyColor: tint } : {}), ...(fur ? { mascotMaterial: fur } : {}), ...(bot.chiefOfStaff === true ? { chief: true } : {}), ...(preview ? { preview } : {}), ...(model ? model : {}), ...rowState(bot) };
 }
 
 /** The AIs a place's `GET /api/instances` answer says are ready to use: installed and signed in, never one that only
@@ -169,6 +193,72 @@ export function sectionName(value) {
 export function placeSections(body) {
   const names = record(body) && Array.isArray(body.sections) ? body.sections.map(sectionName).filter(Boolean) : [];
   return [...new Set(names)].slice(0, MAX_SECTIONS);
+}
+
+const TASKS_KEPT = 40;
+const stamp = (value) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+
+/** A room's threads as the sidebar lists them: each conversation's id and title, never its transcript. */
+function groupTasks(group) {
+  const tasks = Array.isArray(group.tasks) ? group.tasks : [];
+  const kept = [];
+  for (const task of tasks) {
+    if (!record(task) || task.routineRunId || task.archivedAt !== undefined) continue;
+    const threadId = typeof task.threadId === "string" && ID.test(task.threadId) ? task.threadId : "";
+    if (!threadId) continue;
+    const createdAt = stamp(task.createdAt), updatedAt = stamp(task.updatedAt) || createdAt, lastThreadOrderAt = stamp(task.lastThreadOrderAt) || updatedAt;
+    kept.push({ threadId, title: text(task.title, 80) || "·", createdAt, updatedAt, lastThreadOrderAt });
+    if (kept.length >= TASKS_KEPT) break;
+  }
+  return kept;
+}
+
+const MEMBERS_KEPT = 80;
+
+/** Bot ids of a room, in its own order. Anything that is not an id is dropped. */
+function memberIdsOf(group) {
+  const ids = Array.isArray(group.memberIds) ? group.memberIds : [];
+  const kept = [], seen = new Set();
+  for (const id of ids) {
+    const value = typeof id === "string" ? id.trim() : "";
+    if (!ID.test(value) || seen.has(value)) continue;
+    seen.add(value);
+    kept.push(value);
+    if (kept.length >= MEMBERS_KEPT) break;
+  }
+  return kept;
+}
+
+/** A member that lives in another place: its id, its name, and whether it can be reached. No transcript. */
+function farMembersOf(group) {
+  const list = Array.isArray(group.farMembers) ? group.farMembers : [];
+  const kept = [];
+  for (const member of list) {
+    if (!record(member) || !ID.test(String(member.id))) continue;
+    const name = text(member.name, 80);
+    if (!name) continue;
+    const place = text(member.place, 60);
+    const state = member.state === "off" || member.state === "missing" ? member.state : "ok";
+    kept.push({ id: String(member.id), name, ...(place ? { place } : {}), state });
+    if (kept.length >= MEMBERS_KEPT) break;
+  }
+  return kept;
+}
+
+/** One room as the sidebar lists it: its name, its department, its members, its threads' titles, and whether it is a
+ * direct chat. Nothing of its transcript. */
+function groupRow(group) {
+  if (!record(group) || !ID.test(String(group.id)) || !ID.test(String(group.threadId))) return null;
+  const name = text(group.name, 80);
+  if (!name) return null;
+  const section = sectionName(group.section), tasks = groupTasks(group), memberIds = memberIdsOf(group), farMembers = farMembersOf(group);
+  return { id: String(group.id), threadId: String(group.threadId), name, ...(section ? { section } : {}), ...(memberIds.length ? { memberIds } : {}), ...(farMembers.length ? { farMembers } : {}), ...(group.dm === true ? { dm: true } : {}), ...(group.unread === true ? { unread: true } : {}), ...(tasks.length ? { tasks } : {}) };
+}
+
+/** Rooms from a place's `GET /api/bots` body (`groups`) or from `GET /api/groups` (a list, or `{ groups }`). */
+export function placeGroups(body) {
+  const list = Array.isArray(body) ? body : record(body) && Array.isArray(body.groups) ? body.groups : [];
+  return list.map(groupRow).filter(Boolean).slice(0, MAX_BOTS);
 }
 
 /** "The place's own department" as a page sends it (src/lib/one-list.ts LANDING_SECTION): no department name can be it. */
@@ -355,8 +445,8 @@ export function createPlacesTogether({ pref, cloud, powerChecked, computer, loca
   }
 
   async function read(home) {
-    const mine = epoch, last = kept.get(home), said = (entry) => JSON.stringify([entry?.state, entry?.bots, entry?.sections, entry?.newBot, entry?.ais]);
-    const held = (state) => ({ ...last, bots: last?.bots ?? [], sections: last?.sections ?? [], state });
+    const mine = epoch, last = kept.get(home), said = (entry) => JSON.stringify([entry?.state, entry?.bots, entry?.sections, entry?.groups, entry?.newBot, entry?.ais]);
+    const held = (state) => ({ ...last, bots: last?.bots ?? [], sections: last?.sections ?? [], groups: last?.groups ?? [], state });
     const signedOut = () => { signIn = true; return { bots: [], state: "signin" }; };
     let next;
     try {
@@ -369,8 +459,18 @@ export function createPlacesTogether({ pref, cloud, powerChecked, computer, loca
         else if (home === "cloud" && needsSignIn(response)) { await response.body?.cancel?.(); next = signedOut(); }
         else if (!response?.ok) { await response?.body?.cancel?.(); next = held("offline"); }
         else {
-          const body = await response.json(), ais = await aisOf(home, last);
-          next = ais === "signin" ? signedOut() : { bots: botRows(body, home), sections: placeSections(body), state: "ready", newBot: makesNewBots(body), ...ais };
+          const body = await response.json();
+          let groups = placeGroups(body);
+          if (!groups.length) {
+            try {
+              const extra = await ask(home, "/api/groups");
+              if (mine !== epoch) return;
+              if (extra?.ok) groups = placeGroups(await extra.json());
+              else await extra?.body?.cancel?.();
+            } catch { /* the bot list still stands when the room list cannot be read */ }
+          }
+          const ais = await aisOf(home, last);
+          next = ais === "signin" ? signedOut() : { bots: botRows(body, home), sections: placeSections(body), groups, state: "ready", newBot: makesNewBots(body), ...ais };
         }
       }
     } catch { next = held("offline"); }
@@ -447,7 +547,7 @@ export function createPlacesTogether({ pref, cloud, powerChecked, computer, loca
     const state = home === "cloud" && (pending?.home === home || readying > 0) && (cloud().asleep || known?.state !== "ready") ? "waking"
       : home === "cloud" && cloud().asleep ? "asleep" : known?.state ?? "loading";
     const name = typeof cloud().name === "string" && cloud().name ? cloud().name : null;
-    return { home, state, bots: (known?.bots ?? []).map((row) => addressed(row)), ...(known?.sections?.length ? { sections: known.sections } : {}), ...(typeof known?.newBot === "boolean" ? { newBot: known.newBot } : {}), ...(name ? { name } : {}) };
+    return { home, state, bots: (known?.bots ?? []).map((row) => addressed(row)), groups: known?.groups ?? [], ...(known?.sections?.length ? { sections: known.sections } : {}), ...(typeof known?.newBot === "boolean" ? { newBot: known.newBot } : {}), ...(name ? { name } : {}) };
   }
 
   return {

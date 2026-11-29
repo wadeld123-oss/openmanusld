@@ -49,6 +49,12 @@ export interface MenuGroup {
   account?: string;
   /** A short line under the heading, such as why this account is special here. */
   note?: string;
+  /** Which machine this engine is on, when the menu lists both. */
+  home?: "cloud" | "computer";
+  /** Shown so the person can see it. Picking it would point this bot at an engine its machine does not have. */
+  locked?: boolean;
+  /** This engine lives on the other machine: no setup, sign-in, or refresh from here. */
+  quiet?: boolean;
   body: MenuGroupBody;
 }
 
@@ -86,6 +92,13 @@ export interface SimpleMenuInput {
   refreshing?: string | null;
   /** Picking a model also changes the bot's own model, not just this conversation's. */
   updatesBotDefault?: boolean;
+  /** The listed engines are the other machine's: their models are shown, and nothing here signs them in or probes them. */
+  remote?: boolean;
+  /** Mark on every listed engine. */
+  engineHome?: "cloud" | "computer";
+  /** Engines of the other machine, shown in the same list and not selectable. */
+  locked?: readonly InstanceInfo[];
+  lockedHome?: "cloud" | "computer";
 }
 
 export function providerName(instance: InstanceInfo): string {
@@ -160,6 +173,26 @@ function currentRow(input: SimpleMenuInput): MenuCurrent {
   return option?.provider || detail ? { ...row, meta: option?.provider ?? detail } : row;
 }
 
+function lockedGroups(instances: readonly InstanceInfo[], home: "cloud" | "computer" | undefined, query: string): MenuGroup[] {
+  if (!home) return [];
+  const wanted = query.trim().toLowerCase();
+  return instances.flatMap((instance) => {
+    const shown = { ...instance, instanceId: `place-view:${home}:${instance.instanceId}` };
+    const named = heading(shown, [shown]);
+    const options = instance.models.options.filter((option) => !option.custom);
+    const rows = options.slice(0, 24).flatMap((option): MenuModelRow[] => {
+      const label = shortModelLabel(modelOptionLabel(option), named.provider);
+      if (wanted && !label.toLowerCase().includes(wanted) && !named.label.toLowerCase().includes(wanted)) return [];
+      return [{ option, label, current: false, blocked: false }];
+    });
+    if (wanted && rows.length === 0) return [];
+    const body: MenuGroupBody = rows.length
+      ? { kind: "models", rows, total: options.length, toggle: null, localFrom: null, signInForOwn: false, probing: false }
+      : { kind: "empty", loading: false };
+    return [{ instance: shown, ...named, body, home, locked: true, quiet: true }];
+  });
+}
+
 export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
   const { listed, selection, bot, expanded, probing } = input;
   const models = new Map(listed.map((instance) => [instance.instanceId, listedModels(instance)]));
@@ -173,9 +206,9 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
 
   function groupBody(instance: InstanceInfo, provider: string): MenuGroupBody | null {
     if (instance.policy) return query ? null : { kind: "policy", organization: instance.policy.organizationName, ...(instance.policy.team ? { team: true } : {}) };
-    if (needsCli(instance)) return query ? null : { kind: "setUp" };
+    if (needsCli(instance)) return query ? null : input.remote ? { kind: "empty", loading: false } : { kind: "setUp" };
     const { signedOut, own, all } = models.get(instance.instanceId)!;
-    if (all.length === 0) return query ? null : signedOut ? { kind: "signIn" } : { kind: "empty", loading: input.refreshing === instance.instanceId };
+    if (all.length === 0) return query ? null : input.remote ? { kind: "empty", loading: false } : signedOut ? { kind: "signIn" } : { kind: "empty", loading: input.refreshing === instance.instanceId };
     const currentSelection = instance.instanceId === selection.instanceId ? selection : undefined;
     const repeated = repeatedModelLabels(all);
     const botSelection = bot.follows === false && bot.selection.instanceId === instance.instanceId ? bot.selection : undefined;
@@ -219,16 +252,17 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
   const groups = (current ? [current, ...ordered.filter((instance) => instance !== current)] : ordered).flatMap((instance): MenuGroup[] => {
     const named = heading(instance, listed);
     const body = groupBody(instance, named.provider);
-    return body ? [{ instance, ...named, body }] : [];
+    return body ? [{ instance, ...named, body, ...(input.engineHome ? { home: input.engineHome } : {}), ...(input.remote ? { quiet: true } : {}) }] : [];
   });
+  const shown = [...groups, ...lockedGroups(input.locked ?? [], input.lockedHome, query)];
 
   return {
     current: query ? null : currentRow(input),
     follow: !query && bot.follows === false,
-    groups,
+    groups: shown,
     search,
     query,
-    results: query ? groups.reduce((sum, group) => sum + (group.body.kind === "models" ? group.body.rows.length : 0), 0) : null,
+    results: query ? shown.reduce((sum, group) => sum + (group.body.kind === "models" ? group.body.rows.length : 0), 0) : null,
     empty: listed.length > 0 ? null : input.loading ? "loading" : "none",
     busy: input.loading || input.refreshing != null,
   };

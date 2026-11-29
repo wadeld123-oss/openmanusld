@@ -258,7 +258,10 @@ describe("pieces", () => {
     expect(placedPath("/api/attachments/cloud--a1.png")).toBe("/api/attachments/a1.png");
     expect(placedPath("/api/bots/scout/messages")).toBeNull();
     expect(placedPath("/api/bots/cloud:../x")).toBe("");
-    expect(placedPath("/api/groups/cloud:g")).toBeNull();
+    expect(placedPath("/api/groups/cloud:g")).toBe("/api/groups/g");
+    expect(placedPath("/api/groups/cloud:room/threads/summary")).toBe("/api/groups/room/threads/summary");
+    expect(placedPath("/api/places/cloud/instances")).toBe("/api/instances");
+    expect(placedPath("/api/groups/cloud:room/tasks/t1")).toBeNull();
   });
 
   it("takes a session only as main sends it", () => {
@@ -445,6 +448,23 @@ describe("the delta round", () => {
     };
     const answer = await ask("/api/attachments/cloud--big.zip");
     expect((await answer.arrayBuffer()).byteLength).toBe(10_000);
+  });
+
+  it("forwards this bot's settings and a room's history, and not this computer's config", async () => {
+    const patched = await ask("/api/bots/cloud:scout", { method: "PATCH", body: JSON.stringify({ name: "Scout" }) });
+    expect(patched.status).toBe(200);
+    expect(seen.at(-1)).toMatchObject({ method: "PATCH", url: "/api/bots/scout", authorization: `Bearer ${TOKEN}`, body: JSON.stringify({ name: "Scout" }) });
+    const room = await ask("/api/groups/cloud:room");
+    expect(room.status).toBe(200);
+    expect(seen.at(-1)).toMatchObject({ method: "GET", url: "/api/groups/room" });
+    expect((await ask("/api/config")).status).toBe(418);
+    expect((await ask("/api/groups/cloud:room/threads/summary?archived=1")).status).toBe(200);
+    expect(seen.at(-1)).toMatchObject({ method: "GET", url: "/api/groups/room/threads/summary?archived=1" });
+    expect((await ask("/api/places/cloud/instances")).status).toBe(200);
+    expect(seen.at(-1)).toMatchObject({ method: "GET", url: "/api/instances" });
+    expect((await ask("/api/places/cloud/instances", { method: "POST", body: "{}" })).status).toBe(404);
+    expect((await ask("/api/groups/cloud:room", { method: "PATCH", body: JSON.stringify({ section: "Design" }) })).status).toBe(404);
+    expect(seen.some((call) => call.url.includes("/api/config") || call.method === "PATCH" && call.url === "/api/groups/room")).toBe(false);
   });
 });
 

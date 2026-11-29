@@ -28,6 +28,8 @@ import { MENU_LABEL, MENU_LINE, MENU_ROW, MENU_SEPARATOR, MENU_TRAILING } from "
 import { modelMenuKey, modelMenuPointerMove } from "./model-menu-keys";
 import { lockedWhileBusy, offersReasoning, useRefocusAfterPick, variantChoices, variantLabel } from "./model-picker-reasoning";
 import { BusyModelMenu } from "./ModelPickerBusyMenu";
+import { isPlaceId } from "@/lib/place-chat";
+import { usePlaceInstances } from "@/lib/place-instances";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 
@@ -217,6 +219,8 @@ export function ModelPicker({
 }) {
   const { dispatch: storeDispatch, refreshInstances, refreshModels: refreshInstanceModels } = useStoreActions(), state = useStoreSelector((s) => ({ instances: s.instances, modelVariantSessions: s.modelVariantSessions, profile: s.bots.find((candidate) => candidate.id === shown.id) }), sameFields);
   const [open, setOpen] = useState(false);
+  const placeBot = isPlaceId(shown.id);
+  const placeRemote = usePlaceInstances(placeBot || open);
   const { bot, dispatch } = useAiSwitch({ bot: shown, threadId, contained, dispatch: storeDispatch, setOpen: (next) => (next ? openMenu() : setOpen(false)) });
   const locked = lockedWhileBusy(state, bot, contained, threadId);
   const motion = useMenuMotion(open && !locked);
@@ -290,7 +294,10 @@ export function ModelPicker({
 
   const selection = bot.modelSelection;
   const refocusAfterPick = useRefocusAfterPick(menuRef, open, selection, query);
-  const instances = withTypedModels(state.instances, selection, query);
+  // A Mac bot is saved with an engine that Mac listed. This computer's engines stay on this computer's bots.
+  const engines = placeBot ? placeRemote.instances : state.instances;
+  const otherEngines = placeBot ? state.instances : placeRemote.instances;
+  const instances = withTypedModels(engines, selection, query);
   const active = instances.find((instance) => instance.instanceId === selection.instanceId);
   const pickerInstances = configuredModelInstances(instances, selection.instanceId);
   const selectedVariantLabel = selection.variant === undefined ? undefined : variantLabel(
@@ -302,7 +309,7 @@ export function ModelPicker({
   const openaiAccounts = pickerInstances.filter((instance) => signInFamily(instance) === "openai");
   const openaiRailInstance = openaiAccounts.find((instance) => instance.instanceId === lastOpenaiIdRef.current)
     ?? openaiAccounts.find((instance) => instance.instanceId === selection.instanceId) ?? openaiAccounts[0];
-  const multipleClaudeAccounts = state.instances.filter(isClaudeAccount).length > 1;
+  const multipleClaudeAccounts = engines.filter(isClaudeAccount).length > 1;
   const showActiveAccount = (multipleClaudeAccounts && isClaudeAccount(active)) || Boolean(active?.snapshot.chatgptPlan) || (active?.driverKind === "codex" && /^chatgpt(?:-|$)/.test(active.instanceId));
   const claudeRailInstance = claudeAccounts.find((instance) => instance.instanceId === lastClaudeIdRef.current)
     ?? claudeAccounts.find((instance) => instance.instanceId === selection.instanceId) ?? claudeAccounts[0];
@@ -330,7 +337,7 @@ export function ModelPicker({
   }, [refreshInstances]);
 
   const refreshModels = (instanceId: string | undefined) => {
-    if (refreshingRef.current || !instanceId) return;
+    if (placeBot || refreshingRef.current || !instanceId || instanceId.startsWith("place-view:")) return;
     refreshingRef.current = true;
     setRefreshingId(instanceId);
     void refreshInstances()
@@ -344,7 +351,7 @@ export function ModelPicker({
 
   // An engine with no models listed yet, or only a list it never confirmed, is asked for them, then they are shown.
   useEffect(() => {
-    if (open) ((hasOfficialModels || customOnly) && !modelsAwaitEngine(railInstance) ? refreshLocalInstances : () => refreshModels(displayedInstanceId))();
+    if (open && !placeBot) ((hasOfficialModels || customOnly) && !modelsAwaitEngine(railInstance) ? refreshLocalInstances : () => refreshModels(displayedInstanceId))();
   }, [open, refreshLocalInstances]);
 
   useEffect(() => {
@@ -373,7 +380,7 @@ export function ModelPicker({
   };
 
   const lookForLocal = (instance: InstanceInfo) => {
-    if (needsCli(instance) || instance.policy || probing.has(instance.instanceId)) return;
+    if (placeBot || instance.instanceId.startsWith("place-view:") || needsCli(instance) || instance.policy || probing.has(instance.instanceId)) return;
     setProbing((current) => new Set(current).add(instance.instanceId));
     void probeLocalModels(instance.instanceId, refreshInstanceModels).then(() => setProbing((current) => {
       const next = new Set(current);
@@ -438,7 +445,7 @@ export function ModelPicker({
 
   const profile = (state.profile?.id === bot.id ? state.profile : undefined) ?? bot;
   const follows = threadId ? profile.tasks?.find((task) => task.threadId === threadId)?.followsBotModel : undefined;
-  const botModelInstance = state.instances.find((instance) => instance.instanceId === profile.modelSelection.instanceId);
+  const botModelInstance = engines.find((instance) => instance.instanceId === profile.modelSelection.instanceId);
   const botModelName = botModelInstance ? `${engineDisplayName(botModelInstance)} · ${modelLabel(botModelInstance, profile.modelSelection.model)}${variantSuffix(botModelInstance, profile.modelSelection.model, profile.modelSelection.variant)}` : profile.modelSelection.model;
   const busyUpdatesBotDefault = Boolean(threadId) && simpleUpdatesBotDefault && (simpleView || scope === "bot")
     && bot.modelSelection.instanceId === profile.modelSelection.instanceId && bot.modelSelection.model === profile.modelSelection.model;
@@ -452,7 +459,7 @@ export function ModelPicker({
     }
     const target = currentTaskBot(profile, threadId ?? bot.threadId);
     if (modelSwitchNeedsAsk(approvalModeFor(target),
-      state.instances.find((candidate) => candidate.instanceId === target.modelSelection.instanceId)?.driverKind,
+      engines.find((candidate) => candidate.instanceId === target.modelSelection.instanceId)?.driverKind,
       botModelInstance?.driverKind)) {
       close(false);
       setPendingSwitch({ botId: bot.id, threadId: threadId ?? bot.threadId, selection: profile.modelSelection, updateBotDefault: false, name: botModelName });
@@ -463,13 +470,14 @@ export function ModelPicker({
   };
 
   const pick = (instance: InstanceInfo, model: string, variant?: string) => {
-    if (bot.busy || instance.policy) return;
+    if (bot.busy || instance.policy || instance.instanceId.startsWith("place-view:")) return;
+    if (!engines.some((candidate) => candidate.instanceId === instance.instanceId)) return;
     const nextSelection = modelSelectionForPick(selection, instance, model);
     if (variant !== undefined) nextSelection.variant = variant;
     const updateBotDefault = !threadId || (simpleUpdatesBotDefault && (simpleView || scope === "bot"));
     const targets = [currentTaskBot(profile, threadId ?? bot.threadId), ...(updateBotDefault ? [profile] : [])];
     if (targets.some((target) => modelSwitchNeedsAsk(approvalModeFor(target),
-      state.instances.find((candidate) => candidate.instanceId === target.modelSelection.instanceId)?.driverKind,
+      engines.find((candidate) => candidate.instanceId === target.modelSelection.instanceId)?.driverKind,
       instance.driverKind))) {
       setPendingSwitch({ botId: bot.id, threadId: threadId ?? bot.threadId,
         selection: nextSelection, updateBotDefault, name: modelLabel(instance, model) });
@@ -657,8 +665,12 @@ export function ModelPicker({
     query,
     expanded,
     probing,
-    loading: loadingInstances,
+    loading: placeBot ? placeRemote.loading : loadingInstances,
     refreshing: refreshingId,
+    remote: placeBot,
+    engineHome: placeBot ? "cloud" : "computer",
+    locked: otherEngines,
+    lockedHome: placeBot ? "computer" : "cloud",
   }) : null;
 
   const fullPane = (

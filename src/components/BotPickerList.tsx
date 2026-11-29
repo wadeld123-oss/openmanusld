@@ -10,15 +10,18 @@ export function BotPickerList({
   picked,
   onToggle,
   emptyHint,
+  includePlaced = false,
 }: {
   bots: Bot[];
   picked: Set<string>;
   onToggle: (id: string) => void;
   emptyHint: string;
+  /** A room lists both machines' bots. A team or a routine still takes only this computer's. */
+  includePlaced?: boolean;
 }) {
   const team = useTeamPeople();
-  // A My Cloud bot open in place is in this page's store but not this computer's: no room, team or routine here takes it.
-  const bots = offered.filter((bot) => !isPlaceId(bot.id));
+  // A My Cloud bot open in place is in this page's store but not this computer's: no team or routine here takes it.
+  const bots = includePlaced ? offered : offered.filter((bot) => !isPlaceId(bot.id));
   return (
     <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
       {bots.length === 0 && <div className="px-2 py-4 text-center text-[13px] text-ink-secondary">{emptyHint}</div>}

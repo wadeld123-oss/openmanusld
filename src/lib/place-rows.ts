@@ -61,9 +61,9 @@ export function isPlacedBot(bot: object): bot is PlacedBot {
 
 const known = <T extends string>(list: readonly string[], value: string | undefined): T | null => (value !== undefined && list.includes(value) ? value as T : null);
 
-/** A row of the other place as a bot of this list. It carries only what the row does: a name, a look, a state, a time
- * and its preview line; never a whole message, an engine or a setting of the other place. */
-export function placedBot(row: PlaceBotRow, health: PlaceHealth, place: Place = placeOfHome(row.home)): PlacedBot {
+/** A row of the other place as a bot of this list. It carries only what the row does: a name, a look, a state, a time,
+ * its preview line, and the engine and model that bot already named. */
+export function placedBot(row: PlaceBotRow & { instanceId?: string; model?: string }, health: PlaceHealth, place: Place = placeOfHome(row.home)): PlacedBot {
   return {
     id: placeKeyed(place, row.id), threadId: placeKeyed(place, row.threadId),
     name: row.name, title: row.title ?? "", description: "", notifications: false,
@@ -76,8 +76,8 @@ export function placedBot(row: PlaceBotRow, health: PlaceHealth, place: Place = 
     // Working is believed only while its place answers: a row kept from before My Cloud slept, or while it can't be
     // reached, is not working now as far as anyone here knows.
     ...(row.waiting ? { activity: "waiting-on-you" as const } : row.working && health === "ready" ? { busy: true, activity: "working" as const } : {}),
-    // No engine of this place: no model badge, and nothing here runs it.
-    modelSelection: { instanceId: "", model: "" },
+    // The engine id is that machine's. This page lists those engines apart from its own, and never writes one of its own here.
+    modelSelection: row.instanceId && row.model ? { instanceId: row.instanceId, model: row.model } : { instanceId: "", model: "" },
     messages: [],
     // Its department there: the one list draws a bot of the home place in it on the other page too.
     ...(row.section ? { section: row.section } : {}),

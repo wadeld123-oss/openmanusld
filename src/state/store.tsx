@@ -70,6 +70,7 @@ import { createBotPatchQueue, flushWhenLeaving, keepaliveFits, type BotUpdatePat
 import { liveCallFromFrame, nextLiveCallLookup } from "./live-call";
 import { isNoAiRefusal, useChatErrorClear } from "./chat-error";
 import { openLiveEvents, placeFrames, publishLiveFrame, publishMissedFrames, withoutScreenPixels } from "@/lib/live-events"; import { keptPlaceBots } from "@/lib/place-chat";
+import { isPlaceId, placeId } from "../../shared/place-ids";
 import { unlessRefused } from "@/lib/admin-scope";
 import { olderRunsSince, ROUTINE_RUNS_WINDOW_MS, trimRoutineRuns, withOlderRoutineRuns } from "./routine-runs";
 import { reconcileSnapshotQueues, rememberConsumedQueueId, replaceBotQueues } from "./queue-receipts";
@@ -876,7 +877,8 @@ function reduceApp(state: AppState, action: Action): AppState {
   if (isNotificationFeedAction(action)) return { ...state, notifications: reduceNotificationFeed(state.notifications, action) };
   switch (action.type) {
     case "hydrate": {
-      const placed = keptPlaceBots(state.bots), selectedId = hydratedSelectedId(state.selectedId, [...action.bots, ...placed], action.groups, action.resumeId); // a bot open in place is My Cloud's
+      const placed = keptPlaceBots(state.bots), placedGroups = state.groups.filter((group) => isPlaceId(group.id));
+      const selectedId = hydratedSelectedId(state.selectedId, [...action.bots, ...placed], [...action.groups, ...placedGroups], action.resumeId); // a bot or room open in place is My Cloud's
       const hydrated = {
         ...state,
         bots: [...action.bots.map((sent) => {
@@ -885,13 +887,13 @@ function reduceApp(state: AppState, action: Action): AppState {
           return keepBotNavigation(previous, previous ? { ...bot, tasks: mergeTaskStamps(previous.tasks, bot.tasks) } : bot,
             action.preserveNavigation === true && navigatedSince(previous, action.navigationSince, state.transcriptGeneration), action.taskIdsAtStart);
         }), ...placed],
-        groups: action.groups.map((group) => {
+        groups: [...action.groups.map((group) => {
           const previous = state.groups.find((candidate) => candidate.id === group.id);
           const merged = previous ? { ...group, tasks: mergeTaskStamps(previous.tasks, group.tasks) } : group;
           // The wire carries an explicitly-cleared description as null; client state keeps it absent.
           if (merged.description === null) merged.description = undefined;
           return keepGroupNavigation(previous, merged, action.preserveNavigation === true && navigatedSince(previous, action.navigationSince, state.transcriptGeneration), action.taskIdsAtStart);
-        }),
+        }), ...placedGroups.filter((group) => !action.groups.some((local) => local.id === group.id))],
         sections: action.sections ?? [],
         computerControl: action.computerControl,
         selectedId,
@@ -917,8 +919,8 @@ function reduceApp(state: AppState, action: Action): AppState {
     case "sectionDeleted":
       return {
         ...state, sections: action.sections,
-        bots: state.bots.map(bot => bot.section === action.section ? { ...bot, section: undefined } : bot),
-        groups: state.groups.map(group => group.section === action.section ? { ...group, section: undefined } : group),
+        bots: state.bots.map(bot => bot.section === action.section && !isPlaceId(bot.id) ? { ...bot, section: undefined } : bot),
+        groups: state.groups.map(group => group.section === action.section && !isPlaceId(group.id) ? { ...group, section: undefined } : group),
       };
     case "sections": return { ...state, sections: action.sections };
     case "sectionsOrdered": { const sections = reorderNamesIfMoved(state.sections ?? [], action.sections); return sections ? { ...state, sections } : state; }
@@ -2543,8 +2545,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const group = stateRef.current.groups.find((g) => g.id === id);
           if (bot?.unread) {
             api(`/api/bots/${id}/read`, { method: "POST", body: JSON.stringify({ threadId: bot.threadId }) }).catch(() => {});
-          } else if (!roomFeedShows(stateRef.current.config, group) && (group?.tasks?.find((task) => task.threadId === group.threadId)?.unread ?? group?.unread)) {
+          } else if (group && !isPlaceId(group.id) && !roomFeedShows(stateRef.current.config, group) && (group.tasks?.find((task) => task.threadId === group.threadId)?.unread ?? group.unread)) {
             api(`/api/groups/${id}/read`, { method: "POST" }).catch(() => {});
+          }
+          // A Mac room's transcript is read here. Mac 0.1.181 has no GET /api/groups/:id, so the thread's own
+          // message page is the record. Marking it read, and changing its members, are not sent.
+          if (group && isPlaceId(group.id) && group.messages.length === 0) {
+            const threadId = group.threadId;
+            const paintThread = () => {
+              if (!threadId) return;
+              void api<{ messages?: Message[]; hasMore?: boolean }>(`/api/threads/${encodeURIComponent(threadId)}/messages?limit=${MESSAGE_PAGE_SIZE}`).then((page) => {
+                const messages = page?.messages;
+                if (!Array.isArray(messages) || messages.length === 0) return;
+                if (stateRef.current.groups.find((item) => item.id === id)?.messages.length) return;
+                rawDispatch({ type: "groupPatched", group: { id, threadId, messages, hasMore: page.hasMore === true } });
+              }).catch(() => {});
+            };
+            void api<{ group?: Partial<Group> & { id: string; messages?: Message[] } }>(`/api/groups/${encodeURIComponent(id)}?messages=${MESSAGE_PAGE_SIZE}`).then((body) => {
+              const raw = body?.group;
+              if (!raw?.id) { paintThread(); return; }
+              const placed = { ...raw, id: placeId(raw.id), ...(typeof raw.threadId === "string" ? { threadId: placeId(raw.threadId) } : {}), ...(Array.isArray(raw.memberIds) ? { memberIds: raw.memberIds.map((member) => placeId(String(member))) } : {}) };
+              if (placed.id === id) rawDispatch({ type: "groupPatched", group: placed });
+              if (!raw.messages?.length) paintThread();
+            }).catch(paintThread);
           }
           break;
         }
@@ -2625,12 +2648,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           break;
         }
         case "patchGroup":
+          if (isPlaceId(action.groupId)) break;
           api(`/api/groups/${action.groupId}`, {
             method: "PATCH",
             body: JSON.stringify(action.patch),
           }).catch(showSavedState({ groupId: action.groupId }));
           break;
         case "deleteGroup":
+          if (isPlaceId(action.groupId)) break;
           api(`/api/groups/${action.groupId}`, { method: "DELETE" }).catch(showError);
           break;
         case "setModel":
@@ -2764,11 +2789,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .catch(showError);
           break;
         case "newGroupTask":
+          if (isPlaceId(action.groupId)) break;
           api<{ group?: Partial<Group> & { id: string } }>(`/api/groups/${action.groupId}/tasks`, { method: "POST", body: "{}" })
             .then(roomAnswer(action.groupId, true))
             .catch(showError);
           break;
         case "switchGroupTask":
+          if (isPlaceId(action.groupId)) break;
           api<{ group?: Partial<Group> & { id: string } }>(`/api/groups/${action.groupId}/tasks/${action.threadId}?messages=${SWITCH_MESSAGE_COUNT}`, { method: "POST" })
             .then(roomAnswer(action.groupId, true))
             .catch((error) => (error instanceof ApiError && error.status === 404 ? rawDispatch({ type: "notice", notice: { kind: "thread-gone", botName: null } }) : showError(error)));
@@ -2777,6 +2804,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         case "pinGroupTask":
         case "archiveGroupTask":
         case "setConversationTurnLimit": {
+          if (isPlaceId(action.groupId)) break;
           const body = action.type === "renameGroupTask" ? { title: action.title }
             : action.type === "pinGroupTask" ? { pinned: action.pinned, title: action.title }
             : action.type === "archiveGroupTask" ? { archivedAt: action.archivedAt } : { turnTimeoutMinutes: action.minutes };
@@ -2785,11 +2813,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           break;
         }
         case "deleteGroupTask":
+          if (isPlaceId(action.groupId)) break;
           api<{ group?: Partial<Group> & { id: string } }>(`/api/groups/${action.groupId}/tasks/${action.threadId}`, { method: "DELETE" })
             .then(roomAnswer(action.groupId, false))
             .catch(showError);
           break;
         case "setGroupHold":
+          if (isPlaceId(action.groupId)) break;
           api<{ group?: Partial<Group> & { id: string } }>(`/api/groups/${action.groupId}/holds`, {
             method: "POST",
             body: JSON.stringify({ botId: action.botId, held: action.held }),
@@ -2798,6 +2828,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .catch(showError);
           break;
         case "interruptGroup":
+          if (isPlaceId(action.groupId)) break;
           api(`/api/groups/${action.groupId}/interrupt`, {
             method: "POST",
             body: action.threadId ? JSON.stringify({ threadId: action.threadId }) : undefined,

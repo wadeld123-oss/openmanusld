@@ -20,6 +20,15 @@ import { awayIn, parseJournal, sameCloud } from "./one-home.mjs";
 export { nameNotFound, NETWORK_HINT_MS, PAIR_FLOOR_MS, PAIR_LIMIT_MS, PAIR_RETRY_MS } from "./home-pairing.mjs";
 
 export const HOME_SCREEN_PATH = "/home";
+
+/** The person is already on this computer's own desktop, not the screen shown while a place is opening. A failure then
+ * stays on that desktop: the window is not loaded again. */
+export function staysOnDesktop(url, origin) {
+  try {
+    const at = new URL(url);
+    return at.origin === origin && at.pathname !== HOME_SCREEN_PATH;
+  } catch { return false; }
+}
 /** The look at an awake My Cloud before the window moves there: under 3 s, so the offline screen shows within 3 s. */
 export const LOOK_MS = 2_500;
 /** A place whose page hasn't loaded this long after the window went there (it answered the look, then nothing) is the
@@ -358,6 +367,9 @@ export function createHomeWindow(deps) {
   function toScreen(next) {
     screen = next;
     status = null;
+    const win = window();
+    const url = win && !win.isDestroyed() ? win.webContents.getURL() : "";
+    if (staysOnDesktop(url, localOrigin())) { tell(); return; }
     onSplash(splashText("opening", teamName(), t));
     goScreen();
   }

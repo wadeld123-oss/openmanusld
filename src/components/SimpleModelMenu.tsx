@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, ChevronUp, Download, Lightbulb, Loader2, LogIn, RefreshCw, Search, Settings, Star, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ChevronUp, Cloud, Download, Laptop, Lightbulb, Loader2, LogIn, RefreshCw, Search, Settings, Star, X } from "lucide-react";
 import type { Bot, InstanceInfo } from "@/state/store";
 import type { EffortLevel } from "../../shared/wire";
 import type { MenuGroup, MenuModelRow, SimpleMenu } from "@/lib/simple-model-menu";
@@ -72,7 +72,7 @@ export function FavoriteStar({ instanceId, model, name }: { instanceId: string; 
   );
 }
 
-function MenuModel({ instance, row, onPick }: { instance: InstanceInfo; row: MenuModelRow; onPick: SimpleMenuActions["onPick"] }) {
+function MenuModel({ instance, row, onPick, selectable = true }: { instance: InstanceInfo; row: MenuModelRow; onPick: SimpleMenuActions["onPick"]; selectable?: boolean }) {
   const { option } = row;
   const reason = row.blocked ? t(option.needsCliUpdate ? "chat.claudeUpdate.offer" : "model.orgBlocked") : undefined;
   return (
@@ -81,7 +81,7 @@ function MenuModel({ instance, row, onPick }: { instance: InstanceInfo; row: Men
       type="button"
       data-menu-row
       data-org-blocked={row.blocked || undefined}
-      disabled={row.blocked}
+      disabled={row.blocked || !selectable}
       aria-pressed={row.current}
       aria-label={[modelOptionLabel(option), option.provider, row.detail, reason].filter(Boolean).join(" · ")}
       title={[modelOptionLabel(option), option.provider, row.detail, reason].filter(Boolean).join(" · ")}
@@ -97,7 +97,7 @@ function MenuModel({ instance, row, onPick }: { instance: InstanceInfo; row: Men
       </RowLines>
       {row.current && <Check size={14} className="shrink-0 text-ink" aria-hidden="true" />}
     </button>
-    {!row.blocked && <FavoriteStar instanceId={instance.instanceId} model={option.id} name={modelOptionLabel(option)} />}
+    {!row.blocked && selectable && <FavoriteStar instanceId={instance.instanceId} model={option.id} name={modelOptionLabel(option)} />}
     </div>
   );
 }
@@ -114,6 +114,7 @@ function GroupBody({ group, props }: { group: MenuGroup; props: SimpleModelMenuP
       );
     case "setUp":
     case "signIn":
+      if (group.quiet) return <p className={cn(MENU_NOTE, "pl-8")}>{t("model.simple.noModels")}</p>;
       return (
         <button type="button" data-menu-row data-simple-set-up tabIndex={-1} onClick={(event) => props.onSetUp(instance, event.detail === 0)}
           title={t("model.simple.needsSetup", { name: group.account ?? group.provider })} className={MENU_ROW}>
@@ -128,6 +129,8 @@ function GroupBody({ group, props }: { group: MenuGroup; props: SimpleModelMenuP
           <Gutter><Loader2 size={14} className="animate-spin" aria-hidden="true" /></Gutter>
           <span className="min-w-0 flex-1 truncate">{t("model.loadingModels", { name: group.provider })}</span>
         </div>
+      ) : group.quiet ? (
+        <p className={cn(MENU_NOTE, "pl-8")}>{t("model.simple.noModels")}</p>
       ) : (
         <>
           <p className={cn(MENU_NOTE, "pl-8")}>{t("model.simple.noModels")}</p>
@@ -147,23 +150,23 @@ function GroupBody({ group, props }: { group: MenuGroup; props: SimpleModelMenuP
           {body.rows.map((row, index) => (
             <div key={row.option.id} className="contents">
               {index === body.localFrom && <div className={cn(MENU_LABEL, "pl-8 font-normal")}>{t("model.localModels")}</div>}
-              <MenuModel instance={instance} row={row} onPick={props.onPick} />
+              <MenuModel instance={instance} row={row} onPick={props.onPick} selectable={!group.locked} />
             </div>
           ))}
-          {body.probing && (
+          {!group.locked && body.probing && (
             <div role="status" className={cn(MENU_LINE, "text-ink-tertiary")}>
               <Gutter><Loader2 size={14} className="animate-spin" aria-hidden="true" /></Gutter>
               <span className="min-w-0 flex-1 truncate">{t("model.lookingLocal")}</span>
             </div>
           )}
-          {body.signInForOwn && (
+          {!group.locked && !group.quiet && body.signInForOwn && (
             <button type="button" data-menu-row data-simple-sign-in tabIndex={-1} onClick={(event) => props.onSetUp(instance, event.detail === 0)} className={MENU_ROW}>
               <Gutter><LogIn size={16} className={MENU_ICON} aria-hidden="true" /></Gutter>
               <span className="min-w-0 flex-1 truncate">{t("model.simple.signInForOwn", { name: group.provider })}</span>
               <Forward />
             </button>
           )}
-          {body.toggle && (
+          {!group.locked && body.toggle && (
             <div className={cn(body.toggle === "less" && "sticky bottom-0 z-[1] -mx-1.5 bg-linear-to-b from-transparent to-menu to-[12px] px-1.5 pt-3")}>
               <button type="button" data-menu-row data-simple-show-all tabIndex={-1} aria-expanded={body.toggle === "less"}
                 onClick={() => props.onToggle(instance)} className={cn(MENU_ROW, "text-ink-secondary hover:text-ink focus:text-ink")}>
@@ -307,6 +310,7 @@ export function SimpleModelMenu(props: SimpleModelMenuProps) {
                 <div id={labelId} className={cn(MENU_LABEL, expanded && "sticky top-0 z-[1] -mx-1.5 bg-menu px-3.5")}>
                   <Gutter><InstanceProviderMark instance={group.instance} size={14} subtle /></Gutter>
                   <span className="min-w-0 truncate">{group.label}</span>
+                  {group.home === "cloud" ? <Cloud size={13} strokeWidth={2} aria-label={t("cloudSetup.myCloud")} data-engine-home="cloud" className="shrink-0 text-ink-secondary" /> : group.home === "computer" ? <Laptop size={13} strokeWidth={2} aria-label={t("place.local")} data-engine-home="computer" className="shrink-0 text-ink-secondary" /> : null}
                 </div>
                 {group.note && <p className={cn(MENU_NOTE, "pl-8 pt-0")}>{group.note}</p>}
                 <GroupBody group={group} props={props} />

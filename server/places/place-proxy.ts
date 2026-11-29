@@ -4,10 +4,9 @@
 // or that session: main hands both to this server over its private port (no HTTP route sets them), they live in this
 // process's memory only, and every answer is rebuilt here from My Cloud's body with its ids in this page's names.
 //
-// Only what a conversation needs goes through (ROUTES): reading it and its other conversations, its live turns, sending,
-// stopping, editing and reacting, answering its cards and approvals, the conversation's own settings, marking it read
-// and its files. Anything else asked of such a bot is refused plainly
-// with the words to open My Cloud's own page, which the bot's row offers.
+// What a conversation needs goes through (ROUTES), and so do this bot's own settings (its profile, skills, overview,
+// history). A room's history is read through too. This computer's own config, its skill library, and a room's membership
+// do not: those are not this bot's, and a room's members are not changed from here.
 //
 // Who may ask: only the app's own window, by the desktop capability Chromium adds to its requests below JavaScript, from
 // this server's own page (the same proof request-auth.ts asks of a change). A shell, a phone, a remote session, a bot's
@@ -49,9 +48,26 @@ const ROUTES: ReadonlyArray<readonly [string, RegExp]> = [
   ["POST", /^\/api\/bots\/[\w-]+\/tasks$/],
   ["POST", /^\/api\/bots\/[\w-]+\/tasks\/[\w-]+$/],
   // The conversation's own settings: its title, a pinned message, Work until done, how it asks before acting; and
-  // archiving it. The bot's settings stay on its own page.
+  // archiving it. The bot's own settings are the routes below this.
   ["PATCH", /^\/api\/bots\/[\w-]+\/tasks\/[\w-]+$/],
   ["DELETE", /^\/api\/bots\/[\w-]+\/tasks\/[\w-]+$/],
+  // This bot's own settings, in its own ids. Not this computer's config, and not a skill library shared by every bot.
+  ["PATCH", /^\/api\/bots\/[\w-]+$/],
+  ["GET", /^\/api\/bots\/[\w-]+\/(?:overview|system-prompt|history|skills|tool-budget|slack-management|bot-api)$/],
+  ["POST", /^\/api\/bots\/[\w-]+\/(?:skills|skills-library|skill-template|bot-api)$/],
+  ["POST", /^\/api\/bots\/[\w-]+\/history\/rollback$/],
+  ["POST", /^\/api\/bots\/[\w-]+\/bot-api\/(?:new-key|acts-as-owner)$/],
+  ["GET", /^\/api\/bots\/[\w-]+\/skills\/[\w.-]+$/],
+  ["PATCH", /^\/api\/bots\/[\w-]+\/skills\/[\w.-]+$/],
+  ["DELETE", /^\/api\/bots\/[\w-]+\/skills\/[\w.-]+$/],
+  ["POST", /^\/api\/bots\/[\w-]+\/skills\/[\w.-]+\/all-bots$/],
+  ["DELETE", /^\/api\/bots\/[\w-]+\/skills\/[\w.-]+\/all-bots$/],
+  // A room's history, read here. Membership, a new room and deleting one are not forwarded.
+  ["GET", /^\/api\/groups\/[\w-]+$/],
+  // The room's thread list, read here. Switching a thread, marking it read, and changing members are not forwarded.
+  ["GET", /^\/api\/groups\/[\w-]+\/threads\/summary$/],
+  // That machine's engines, read here so this window can show them. Refreshing or probing them is not forwarded.
+  ["GET", /^\/api\/instances$/],
   ["POST", /^\/api\/bots\/[\w-]+\/tasks\/[\w-]+\/title$/],
   ["POST", /^\/api\/bots\/[\w-]+\/tasks\/[\w-]+\/forks$/],
   ["POST", /^\/api\/bots\/[\w-]+\/messages\/[\w-]+\/edit$/],
@@ -107,7 +123,9 @@ export function placedPath(path: string): string | null {
     const rest = parts.slice(5).map(decoded);
     return rest.every((part) => SEGMENT.test(part)) ? ["", "api", "inbox", ...rest].join("/") : "";
   }
-  if (parts[2] === "groups" && (parts.length !== 5 || parts[4] !== "messages")) return null;
+  if (parts[2] === "places" && parts[3] === PLACE_KEY && parts[4] === "instances" && parts.length === 5) return "/api/instances";
+  const groupSummary = parts[2] === "groups" && parts.length === 6 && parts[4] === "threads" && parts[5] === "summary";
+  if (parts[2] === "groups" && parts.length !== 4 && !groupSummary && (parts.length !== 5 || parts[4] !== "messages")) return null;
   if ((parts[2] !== "bots" && parts[2] !== "threads" && parts[2] !== "groups") || parts.length < 4) return null;
   const id = decoded(parts[3]!);
   if (!isPlaceId(id)) return null;

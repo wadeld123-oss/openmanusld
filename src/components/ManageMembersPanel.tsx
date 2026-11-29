@@ -4,6 +4,8 @@ import { useStore, type Group } from "@/state/store";
 import { BotPickerList } from "./BotPickerList";
 import { RoomFarMembers, farMembersOf } from "./RoomFarMembers";
 import { nextMemberIds } from "@/lib/room-members";
+import { isPlaceId } from "@/lib/place-chat";
+import { useOtherPlaceBots } from "@/lib/place-rows";
 import { t } from "@/lib/i18n";
 
 export function ManageMembersPanel({
@@ -16,16 +18,19 @@ export function ManageMembersPanel({
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
   const { state, dispatch } = useStore();
+  const placed = useOtherPlaceBots("");
   const [picked, setPicked] = useState<Set<string>>(() => new Set(group.memberIds));
   const [saveError, setSaveError] = useState<string | null>(null);
   const openedMemberIds = useRef([...group.memberIds]);
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  // Archived bots stay listed while still members, or a room could keep a member you cannot remove.
-  const bots = useMemo(
-    () => state.bots.filter((b) => !b.hidden || group.memberIds.includes(b.id)),
-    [state.bots, group.memberIds],
-  );
+  // Both machines. Archived bots stay listed while still members, or a room could keep a member you cannot remove.
+  const bots = useMemo(() => {
+    const locals = state.bots.filter((bot) => !isPlaceId(bot.id) && (!bot.hidden || group.memberIds.includes(bot.id)));
+    const seen = new Set(locals.map((bot) => bot.id));
+    const remote = placed.filter((bot) => !seen.has(bot.id) && (!bot.hidden || group.memberIds.includes(bot.id)));
+    return [...remote, ...locals];
+  }, [state.bots, placed, group.memberIds]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -110,7 +115,7 @@ export function ManageMembersPanel({
       >
         <div className="mb-1 text-[15px] font-semibold text-ink">{t("room.members.title")}</div>
         <div className="mb-3 truncate text-[13px] text-ink-secondary">{group.name}</div>
-        <BotPickerList bots={bots} picked={picked} onToggle={toggle} emptyHint={t("room.members.emptyHint")} />
+        <BotPickerList bots={bots} picked={picked} onToggle={toggle} includePlaced emptyHint={t("room.members.emptyHint")} />
         <RoomFarMembers members={farMembersOf(group)} picked={picked} onToggle={toggle} />
         {!memberIds.length && <div className="mt-2 text-[12px] text-ink-secondary">{t("room.members.needOne")}</div>}
         {saveError && (

@@ -38,6 +38,16 @@ describe("ids and files cross the boundary, words never do", () => {
     expect(intoPlace({ message: { url: "/api/threads/t1/messages/m1/file?media=abc" } })).toEqual({ message: { url: "/api/threads/t1/messages/m1/file?media=abc" } });
   });
 
+  it("prefixes a room's id and its members, and a line's room, and strips them on the way back", () => {
+    expect(intoPlace({ group: { id: "room", threadId: "t1", memberIds: ["scout"] }, origin: { botId: "scout", threadId: "t1", groupId: "room" } })).toEqual({
+      group: { id: "cloud:room", threadId: "cloud:t1", memberIds: ["cloud:scout"] },
+      origin: { botId: "cloud:scout", threadId: "cloud:t1", groupId: "cloud:room" },
+    });
+    expect(outOfPlace({ group: { id: "cloud:room", memberIds: ["cloud:scout"] }, groupId: "cloud:room" })).toEqual({
+      group: { id: "room", memberIds: ["scout"] }, groupId: "room",
+    });
+  });
+
   it("leaves a card's own data alone: a routine run's, a data result's and a burst's", () => {
     const message = { threadId: "t1", routineRun: { data: { botId: "x", threadId: "y" } }, dataResult: { botId: "x", cardId: "c" }, burst: { extra: { fromThreadId: "z" } } };
     const placed = intoPlace(message) as typeof message;

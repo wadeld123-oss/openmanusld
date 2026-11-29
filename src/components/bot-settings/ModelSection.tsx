@@ -11,10 +11,17 @@ import { Select } from "../Select";
 import { BackupReasoning } from "../BackupReasoning";
 import { backupNote } from "@/lib/engine-rail";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { isPlaceId } from "@/lib/place-chat";
 
 export function ModelSection({ bot }: { bot: Bot }) {
   const state = useStoreSelector((s) => ({ config: s.config, instances: s.instances }), sameFields), dispatch = useStoreDispatch();
   const { draft } = useBotEditor();
+  // A Mac bot uses the same picker. Its choices are that machine's engines; this computer's engines are listed beside them.
+  if (isPlaceId(bot.id)) {
+    return <div className="rounded-xl bg-card p-4">
+      <ModelPicker bot={bot} contained label={<div className="text-[15px] font-medium text-ink">{t("model.section.default")}</div>} />
+    </div>;
+  }
   const modelVariants = state.instances.find((instance) => instance.instanceId === bot.modelSelection.instanceId)?.capabilities?.modelVariants;
   return (
     <div className="flex flex-col gap-4">

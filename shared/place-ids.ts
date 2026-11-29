@@ -22,7 +22,7 @@ export const ownId = (id: string): string => (isPlaceId(id) ? id.slice(PREFIX.le
 /** The keys, in the frames and bodies a conversation uses, whose values are a bot's or a conversation's id (or a list
  * of them). Only these are rewritten, and never inside what anyone wrote or a card's own data (WRITTEN): a message that
  * starts with "cloud:" stays as written, and a key a bot or a routine chose is never taken for an id. */
-const ID_KEYS = new Set(["botId", "threadId", "mainThreadId", "fromBotId", "fromThreadId", "withBotId", "busyBotId", "waitingForBotId", "fallbackBotId", "botIds", "threadIds"]);
+const ID_KEYS = new Set(["botId", "threadId", "mainThreadId", "fromBotId", "fromThreadId", "withBotId", "busyBotId", "waitingForBotId", "fallbackBotId", "groupId", "botIds", "threadIds", "memberIds"]);
 const idKey = (key: string | null): boolean => key !== null && ID_KEYS.has(key);
 /** A picture of My Cloud's this page shows by its address: a bot's own avatar. */
 const FILE_URL_KEYS = new Set(["avatarUrl"]);
@@ -52,7 +52,7 @@ function rewrite(value: unknown, way: Way, key: string | null, depth: number): u
   for (const [name, item] of Object.entries(value)) {
     if (WRITTEN.has(name)) { out[name] = item; continue; }
     // A bot's own id: the bot under `bot`, and each one under `bots`.
-    if (name === "id" && key === "bot" && typeof item === "string") out[name] = way.ids(item);
+    if (name === "id" && (key === "bot" || key === "group") && typeof item === "string") out[name] = way.ids(item);
     else if (name === "path" && (key === "attachment" || key === null && depth === 0) && typeof item === "string") out[name] = way.path(item);
     // Where a file came from on My Cloud's own disk is My Cloud's, never shown on this computer.
     else if (name === "source" && key === "attachment" && way.into) continue;

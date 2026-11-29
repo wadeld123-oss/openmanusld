@@ -208,6 +208,27 @@ describe("a place the layout only fell back to is never written", () => {
   });
 });
 
+describe("one department list", () => {
+  const keyOf = keyed("computer");
+  const lay = (arranged: ArrangedBot[] = []) => drawn(layOneList({
+    certain: true, fileBySection: true, homeBots: computer, homeSections: ["Design", "Finance"],
+    otherBots: [bot("cloud:scout", { section: "Design" }), bot("cloud:atlas", { section: "Finance" }), bot("cloud:loose")],
+    arranged, keyOf, landing: "My Cloud",
+  }), keyOf);
+
+  it("files both places by department name, and leaves a bot with no department outside one", () => {
+    expect(lay()).toEqual(["computer:git", "cloud:loose", "# Design", "cloud:scout", "# Finance", "computer:ledger", "cloud:atlas"]);
+  });
+
+  it("a bot kept in the landing bucket is drawn in its own department again", () => {
+    expect(lay([{ key: "cloud:scout", section: LANDING_SECTION, after: null }])).toEqual(["computer:git", "cloud:loose", "# Design", "cloud:scout", "# Finance", "computer:ledger", "cloud:atlas"]);
+  });
+
+  it("a bot the person moved stays in that department", () => {
+    expect(lay([{ key: "cloud:scout", section: "Finance", after: "computer:ledger" }])).toEqual(["computer:git", "cloud:loose", "# Design", "# Finance", "computer:ledger", "cloud:scout", "cloud:atlas"]);
+  });
+});
+
 describe("a delete or rename reaches every Cloud bot kept in that department, and only those", () => {
   const keyOf = (id: string) => (id.includes(":") ? id : `computer:${id}`), kept = (id: string) => id.includes(":");
   const stored: ArrangedBot[] = [{ key: "cloud:atlas", section: "Finance", after: "computer:ledger" }, { key: "cloud:nova", section: "Finance", after: "cloud:atlas" }];
